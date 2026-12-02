@@ -24,10 +24,44 @@
     &[has-repeat="true"] {
       scroll-padding-inline: 50% !important;
       padding-inline: 50% !important;
+
+      /* The scroll range is many loops long, with the slides in the middle of
+         it: ::before is the room before them (the first column in a grid) and
+         ::after marks the end of the room after them. A scroll then never has
+         to be moved at the seam while it is under way. */
+      position: relative;
+      overflow-anchor: none;
+      grid-template-columns: 500000px;
+
+      &::before,
+      &::after {
+        content: "" !important;
+        visibility: hidden !important;
+      }
+      &::before {
+        display: inline-block !important;
+        flex: none !important;
+        order: -9999 !important;
+        grid-area: 1 / 1 / -1 / 2 !important;
+        inline-size: 500000px !important;
+        block-size: 0 !important;
+      }
+      &::after {
+        position: absolute !important;
+        inset-block-start: 0 !important;
+        inset-inline-start: 1000000px !important;
+        inline-size: 1px !important;
+        block-size: 1px !important;
+      }
     }
 
     &[has-snap="true"] {
       scroll-snap-type: var(--snap-type) !important;
+    }
+
+    /* native snapping doesn't follow slides that are shown a loop on */
+    &[has-repeat="true"] {
+      scroll-snap-type: none !important;
     }
 
     &[has-overflow="true"] {
