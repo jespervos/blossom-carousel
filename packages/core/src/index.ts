@@ -17,6 +17,10 @@ import {
 import { prev, next } from "./methods";
 
 
+/** px of scroll range before the slides of a repeating carousel (see style.css) */
+const REPEAT_ROOM = 500000;
+const REST_EVENTS = ["touchstart", "touchend", "touchcancel", "scrollend"];
+
 const scrollIntoViewInterceptors = new Map<HTMLElement, (target: Element) => void>();
 let originalScrollIntoView: typeof Element.prototype.scrollIntoView | null = null;
 
@@ -110,6 +114,11 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     });
     window.addEventListener("keydown", onKeydown);
     scroller.addEventListener("scroll", onScroll);
+    if (options?.repeat) {
+      REST_EVENTS.forEach((type) =>
+        scroller.addEventListener(type, onRest, { passive: true }),
+      );
+    }
 
     resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(scroller);
@@ -155,6 +164,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
     scroller.setAttribute("has-snap", snap ? "true" : "false");
     scroller.setAttribute("has-repeat", options?.repeat ? "true" : "false");
+    // before the ResizeObserver first reports: it may not find its target
+    // resized again from its own callback
+    if (options?.repeat) measureRepeat();
 
     restoreScrollMethods = registerScrollIntoViewIntercept(scroller, (target) => {
       if (target === scroller || scroller.contains(target))
@@ -171,6 +183,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
     window.removeEventListener("keydown", onKeydown);
     scroller.removeEventListener("scroll", onScroll);
+    REST_EVENTS.forEach((type) => scroller.removeEventListener(type, onRest));
+    window.clearTimeout(restTimer);
+    loopSlides.forEach(({ el }) => (el.style.translate = ""));
 
     links?.forEach((el) => {
       el.removeEventListener("click", onLinkClick);
@@ -189,6 +204,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
   function onResize(): void {
     if (!scroller) return;
+    if (options?.repeat) measureRepeat();
 
     hasTouch = "ontouchmove" in window;
     state.scrollerScrollWidth = scroller.scrollWidth;
@@ -237,8 +253,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   }
 
   function onScroll() {
-    if (options?.repeat) {
+    if (period) {
       onRepeat(null, null);
+      restSoon();
       return;
     }
 
@@ -343,53 +360,117 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
    ******* REPEAT ******
    *********************/
 
-  function onRepeat(_: null | undefined, x: number | null): void {
-    if (!scroller) return;
+  // The scroll range is many loops long, with the slides in the middle of it
+  // (see style.css). While a scroll is under way only slides are moved, a
+  // whole loop at a time and out of view. The scroll itself is only put back
+  // among the slides once it has come to rest: a touch scroll doesn't survive
+  // being moved. On a touch screen that is when the browser's scrollend says
+  // so, as iOS doesn't report a finger that lands on a moving carousel.
+  // Elsewhere, and without scrollend, it is when the scroll has gone quiet.
 
-    const scrollStart = x ?? scroller.scrollLeft;
-    const distanceToStartEdge = state.padding.start - scrollStart;
-    const distanceToEndEdge =
-      scrollStart -
-      (state.scrollerScrollWidth - state.scrollerWidth - state.padding.end);
+  /** one loop's length; 0 while the carousel doesn't loop */
+  let period = 0;
+  /** the scroll position that has the start of the loop in the centre */
+  let home = 0;
+  let loopSlides: Array<{ el: HTMLElement; left: number; right: number }> = [];
+  let touching = false;
+  let restTimer = 0;
+
+  function measureRepeat(): void {
+    if (scroller.getAttribute("has-repeat") !== "true" || !scroller.clientWidth)
+      return;
+
     const slides = Array.from(scroller.children) as HTMLElement[];
+    // measured in their own places
+    slides.forEach((slide) => (slide.style.translate = ""));
+    const origin =
+      scroller.getBoundingClientRect().left +
+      scroller.clientLeft -
+      scroller.scrollLeft;
+    let start = Infinity;
+    let end = -Infinity;
+    loopSlides = [];
+    for (const el of slides) {
+      const { left, right, width } = el.getBoundingClientRect();
+      if (!width) continue;
+      start = Math.min(start, left - origin);
+      end = Math.max(end, right - origin);
+      loopSlides.push({ el, left: left - origin, right: right - origin });
+    }
+    // the first slide follows the last after the same gap as the second
+    // follows the first
+    let lead = -Infinity;
+    let next = Infinity;
+    for (const { left, right } of loopSlides) {
+      if (left < start + 1) lead = Math.max(lead, right);
+      else next = Math.min(next, left);
+    }
+    period = loopSlides.length
+      ? end - start + (next < Infinity ? next - lead : 0)
+      : 0;
+    if (!period) return;
 
-    const offsetSlides = (
-      startIdx: number,
-      endIdx: number,
-      threshold: number,
-      isEnd: boolean,
-    ) => {
-      let offset = 0;
-      const step = isEnd ? -1 : 1;
-      const baseOffset = isEnd
-        ? -(state.scrollerScrollWidth - state.scrollerWidth)
-        : state.scrollerScrollWidth - state.scrollerWidth;
+    // without the room before the slides (RTL, a grid with columns of its
+    // own) the carousel stays a normal one. not while the room is only
+    // missing because the stylesheet has yet to load
+    if (state.dir === -1 || start < REPEAT_ROOM / 2) {
+      if (window.getComputedStyle(scroller, "::before").content !== "none")
+        scroller.setAttribute("has-repeat", "false");
+      period = 0;
+      return;
+    }
 
-      for (let i = startIdx; isEnd ? i >= endIdx : i < endIdx; i += step) {
-        const thresholdCheck = isEnd ? offset > threshold : offset > threshold;
-        slides[i].style.translate = `${thresholdCheck ? 0 : baseOffset}px 0`;
-        offset += slides[i].clientWidth;
-      }
-    };
+    home = start - scroller.clientWidth / 2;
+    // on load the scroll is still in the room before the slides
+    if (scroller.scrollLeft < REPEAT_ROOM / 2) {
+      __scrollingInternally = true;
+      scroller.scrollTo({
+        left: home + scroller.scrollLeft,
+        behavior: "instant" as ScrollBehavior,
+      });
+    }
+  }
 
-    offsetSlides(
-      slides.length - 1,
-      slides.length / 2,
-      distanceToStartEdge,
-      true,
-    );
-    offsetSlides(0, slides.length / 2, distanceToEndEdge, false);
+  function onRepeat(_: null | undefined, x: number | null): void {
+    if (!scroller || !period) return;
 
-    if (state.isDragging) return;
+    const centre = (x ?? scroller.scrollLeft) + state.scrollerWidth / 2;
+    // every slide is shown in the loop nearest the centre of the viewport, so
+    // it only ever moves while it is out of view
+    for (const { el, left, right } of loopSlides) {
+      const shift = period * Math.round((centre - (left + right) / 2) / period);
+      if (Math.abs((parseFloat(el.style.translate) || 0) - shift) > 0.1)
+        el.style.translate = shift ? `${shift}px` : "";
+    }
+  }
 
-    const left =
-      scrollStart > state.end ? 4 : scrollStart < 4 ? state.end : null;
-    if (!left) return;
+  function onRest(e: Event): void {
+    if ("touches" in e) touching = (e as TouchEvent).touches.length > 0;
+    restSoon(true);
+  }
+
+  /**
+   * Puts the rest off. It is set again for a touch or scrollend (`ended`), and
+   * for any scroll event where going quiet is as much as there is to go by:
+   * without a touch screen, or where the browser has no scrollend.
+   */
+  function restSoon(ended?: boolean): void {
+    window.clearTimeout(restTimer);
+    if (period && (ended || !hasTouch || !("onscrollend" in window)))
+      restTimer = window.setTimeout(onRepeatRest, 150);
+  }
+
+  function onRepeatRest(): void {
+    if (!period || touching || state.isDragging || isTicking.value) return;
+
+    // whole loops on from the slides' own places looks the same: back to them
+    // (a scroll position at the very start of the loop can read a fraction short)
+    const lap = Math.floor((scroller.scrollLeft - home + 1) / period);
+    if (!lap) return;
+    const left = scroller.scrollLeft - lap * period;
+    onRepeat(null, left);
     __scrollingInternally = true;
-    scroller.scrollTo({
-      left,
-      behavior: "instant" as ScrollBehavior,
-    });
+    scroller.scrollTo({ left, behavior: "instant" as ScrollBehavior });
   }
 
   /******************
@@ -408,6 +489,8 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     {
       set(ticking: TickingState, prop: keyof TickingState, value: boolean) {
         snap = !value;
+        // something else is about to scroll: the repeat rest keeps out of its way
+        if (!value) restSoon();
         const old = ticking[prop];
         if (old === value) return true;
 
@@ -472,13 +555,11 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       }
     }
 
-    if (options?.repeat) {
-      if (virtualScroll.x > state.end) {
-        virtualScroll.x = target.x = 4;
-      }
-      if (virtualScroll.x < 4) {
-        virtualScroll.x = target.x = state.end;
-      }
+    if (period) {
+      // the ticker runs the scroll itself, so it can move it at the seam
+      const lap = Math.floor((virtualScroll.x - home) / period);
+      virtualScroll.x -= lap * period;
+      target.x -= lap * period;
     }
 
     __scrollingInternally = true;
@@ -500,7 +581,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       }
     }
 
-    if (!options?.repeat) {
+    if (!period) {
       applyRubberBanding(round(virtualScroll.x, 2));
     } else {
       onRepeat(null, virtualScroll.x);
