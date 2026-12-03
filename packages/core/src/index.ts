@@ -4,7 +4,7 @@ import type { Point, HasOverflow, CarouselOptions, AlignOption } from "./types";
 export type { AlignOption, CarouselOptions, HasOverflow } from "./types";
 import StyleObserver, { ReturnFormat } from '@bramus/style-observer';
 import { createState } from "./state";
-import { damp, round, resolveCSSLength } from "./utils";
+import { damp, getSlides, round, resolveCSSLength } from "./utils";
 import { FRICTION, DAMPING } from "./constants";
 import { dispatchOverscrollEvent, dispatchScrollEndEvent } from "./events";
 import {
@@ -120,6 +120,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       childList: true,
       subtree: true,
     });
+    // Slides a `<slot>` projects are not in the scroller's subtree, so the
+    // MutationObserver does not see them change.
+    scroller.addEventListener("slotchange", onMutation);
 
     styleObserver = new StyleObserver(
       (values) => {
@@ -166,6 +169,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     scroller.removeAttribute("blossom-carousel");
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
+    scroller.removeEventListener("slotchange", onMutation);
     styleObserver?.unobserve(scroller);
     if (raf) cancelAnimationFrame(raf);
 
@@ -216,7 +220,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     if (state.hasSnap) {
       findSnapPositions(scroller, state);
     } else {
-      state.slidePositions = Array.from(scroller.children).map((el) => {
+      state.slidePositions = getSlides(scroller).map((el) => {
         const rect = (el as HTMLElement).getBoundingClientRect();
         const scrollerRect = scroller.getBoundingClientRect();
         const left = rect.left - scrollerRect.left + scroller.scrollLeft;
@@ -351,7 +355,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     const distanceToEndEdge =
       scrollStart -
       (state.scrollerScrollWidth - state.scrollerWidth - state.padding.end);
-    const slides = Array.from(scroller.children) as HTMLElement[];
+    const slides = getSlides(scroller);
 
     const offsetSlides = (
       startIdx: number,

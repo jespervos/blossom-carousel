@@ -43,7 +43,10 @@
       }
     }
 
-    & > * {
+    /* A <slot> keeps its display: contents, so the elements it projects
+       are the slides. */
+    & > :not(slot),
+    & > slot::slotted(*) {
       display: inline-block;
       white-space: initial;
       vertical-align: top;

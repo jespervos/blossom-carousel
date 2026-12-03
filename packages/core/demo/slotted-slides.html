@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blossom: slides through a slot</title>
+    <link rel="stylesheet" href="./slotted-slides.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Slides through a slot</h1>
+      <p>
+        Both carousels have the same slides and the same
+        <code>scroll-snap-type: x mandatory</code>. Drag each one with a mouse
+        and release it between two slides.
+      </p>
+
+      <h2>Slides are children of the carousel</h2>
+      <div class="carousel" id="light">
+        <div class="slide">1</div>
+        <div class="slide">2</div>
+        <div class="slide">3</div>
+        <div class="slide">4</div>
+        <div class="slide">5</div>
+        <div class="slide">6</div>
+      </div>
+      <output for="light"></output>
+
+      <h2>Slides come through a <code>&lt;slot&gt;</code></h2>
+      <p>
+        The carousel is inside the shadow root of
+        <code>&lt;slotted-carousel&gt;</code>. Its only child is a
+        <code>&lt;slot&gt;</code>; the slides are light DOM children of the
+        custom element.
+      </p>
+      <slotted-carousel id="slotted">
+        <div class="slide">1</div>
+        <div class="slide">2</div>
+        <div class="slide">3</div>
+        <div class="slide">4</div>
+        <div class="slide">5</div>
+        <div class="slide">6</div>
+      </slotted-carousel>
+      <output for="slotted"></output>
+    </main>
+    <script type="module" src="./slotted-slides.ts"></script>
+  </body>
+</html>

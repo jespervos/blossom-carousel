@@ -1,0 +1,37 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.carousel {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 320px;
+  gap: 1rem;
+  scroll-snap-type: x mandatory;
+}
+
+/* The slides of both carousels: light DOM, so page CSS reaches them. */
+.slide {
+  scroll-snap-align: start;
+  display: grid;
+  place-items: center;
+  height: 200px;
+  border-radius: 0.5rem;
+  background: #e8e0f5;
+  font-size: 3rem;
+}
+
+output {
+  display: block;
+  margin-block: 0.5rem 2rem;
+  font-family: ui-monospace, monospace;
+  white-space: pre;
+  min-height: 3lh;
+}
