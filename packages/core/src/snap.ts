@@ -5,7 +5,7 @@ import {
 } from "./events";
 import type { CarouselState } from "./state";
 import { FRICTION } from "./constants.js";
-import { clamp, project } from "./utils.js";
+import { clamp, getFlatDescendants, project } from "./utils.js";
 
 export type SnapStore = {
   positions: SnapPosition[];
@@ -42,10 +42,7 @@ export function findSnapPositions(
   let positions: { align: string; el: HTMLElement | Element }[] = [];
   const stickyRestores: PositionRestore[] = [];
 
-  const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_ELEMENT);
-  let node = walker.nextNode();
-
-  while (node) {
+  for (const node of getFlatDescendants(scroller)) {
     const styles = window.getComputedStyle(node as Element);
     const scrollSnapAlign = styles.scrollSnapAlign;
     const el = node as HTMLElement;
@@ -66,8 +63,6 @@ export function findSnapPositions(
       });
       el.style.setProperty("position", "static", "important");
     }
-
-    node = walker.nextNode();
   }
 
   let snapPositions: Array<SnapPosition | null>;
@@ -112,9 +107,21 @@ export function findSnapPositions(
     restorePosition(stickyRestores);
   }
 
-  // Filter out duplicates (i.e. in case of multiple rows)
+  // A snap position past either end of the scroll range is reached at that
+  // end, as with native CSS scroll snapping: the last slides snap to the end
+  // of the range, not to the slide before them.
+  const maxScroll = (state.scrollerScrollWidth - state.scrollerWidth) * state.dir;
+  const minX = Math.min(maxScroll, 0);
+  const maxX = Math.max(maxScroll, 0);
+
+  // Filter out duplicates (i.e. in case of multiple rows, or slides that
+  // snap to the end of the range)
   const filteredSnapPositions = snapPositions
     .filter((snapPosition) => snapPosition !== null)
+    .map((snapPosition) => ({
+      ...snapPosition,
+      x: clamp(snapPosition.x, minX, maxX),
+    }))
     .reduce((acc: SnapPosition[], curr: SnapPosition) => {
       if (acc.length === 0 || acc[acc.length - 1].x !== curr.x) {
         acc.push(curr);
