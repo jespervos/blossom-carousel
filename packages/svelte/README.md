@@ -64,6 +64,15 @@ Renders as
 Place previous, next, and dot controls outside the carousel with `<BlossomPrev>`, `<BlossomNext>`, and `<BlossomDots>`. Link them to the carousel with an `id` on `<BlossomCarousel>`, and a matching `forId` prop on each control and mark slides with `data-blossom-slide`.
 
 ```html
+<script>
+  import {
+    BlossomCarousel,
+    BlossomPrev,
+    BlossomNext,
+    BlossomDots,
+  } from "@blossom-carousel/svelte";
+</script>
+
 <BlossomCarousel id="my-carousel">
   {#each Array(12).fill(0).map((_, i) => i + 1) as num (num)}
     <div data-blossom-slide>Slide {num}</div>
@@ -86,12 +95,28 @@ Pass children to replace the default button icon.
 </BlossomPrev>
 ```
 
+#### Custom navigation UI
+
+`useBlossomNavigation` exposes the same reactive state the built-in controls use: `canPrev`, `canNext`, `activeIndex`, and `count`. Call it while the component initializes, with the `id` of the carousel or a function that returns it.
+
+```html
+<script>
+  import { useBlossomNavigation } from "@blossom-carousel/svelte";
+
+  // Don't destructure this object: the values would stop updating
+  const navigation = useBlossomNavigation("my-carousel");
+</script>
+
+<p>{navigation.activeIndex + 1} / {navigation.count}</p>
+```
+
 #### Dots
 `<BlossomDots>` renders one button per slide marked with `data-blossom-slide`.
 Default styles can be themed with CSS custom properties on the component or any ancestor:
 
 ```css
 /* defaults */
+--blossom-dots-gap: 0.5rem;
 --blossom-dot-size: 0.625rem;
 --blossom-dot-radius: 50%;
 --blossom-dot-color: currentColor;

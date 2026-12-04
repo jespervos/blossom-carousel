@@ -75,7 +75,7 @@ Place previous, next, and dot controls outside the carousel with `<BlossomPrev>`
 ```
 
 #### Prev/Next Buttons
-`<BlossomPrev>` and `<BlossomNext>` are aware of configured scroll-snap and will navigate between snap points. When no scroll-snap is configured, they will slide they carousel proportionally.
+`<BlossomPrev>` and `<BlossomNext>` are aware of configured scroll-snap and will navigate between snap points. When no scroll-snap is configured, they will slide the carousel proportionally.
 
 Slot your own content to replace the default button icon.
 
@@ -107,6 +107,7 @@ Default styles can be themed with CSS custom properties on the component or any 
 
 ```css
 /* defaults */
+--blossom-dots-gap: 0.5rem;
 --blossom-dot-size: 0.625rem;
 --blossom-dot-radius: 50%;
 --blossom-dot-color: currentColor;

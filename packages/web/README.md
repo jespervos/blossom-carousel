@@ -77,6 +77,7 @@ Default styles can be themed with CSS custom properties on the element or any an
 
 ```css
 /* defaults */
+--blossom-dots-gap: 0.5rem;
 --blossom-dot-size: 0.625rem;
 --blossom-dot-radius: 50%;
 --blossom-dot-color: currentColor;
