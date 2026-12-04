@@ -5,7 +5,7 @@ import {
 } from "./events";
 import type { CarouselState } from "./state";
 import { FRICTION } from "./constants.js";
-import { clamp, project } from "./utils.js";
+import { clamp, getDescendants, inlineOffset, project } from "./utils.js";
 
 export type SnapStore = {
   positions: SnapPosition[];
@@ -42,13 +42,10 @@ export function findSnapPositions(
   let positions: { align: string; el: HTMLElement | Element }[] = [];
   const stickyRestores: PositionRestore[] = [];
 
-  const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_ELEMENT);
-  let node = walker.nextNode();
-
-  while (node) {
-    const styles = window.getComputedStyle(node as Element);
+  // Snap targets can be at any depth, not only direct children
+  for (const el of getDescendants(scroller)) {
+    const styles = window.getComputedStyle(el);
     const scrollSnapAlign = styles.scrollSnapAlign;
-    const el = node as HTMLElement;
 
     if (scrollSnapAlign !== "none") {
       positions.push({
@@ -66,19 +63,15 @@ export function findSnapPositions(
       });
       el.style.setProperty("position", "static", "important");
     }
-
-    node = walker.nextNode();
   }
 
   let snapPositions: Array<SnapPosition | null>;
 
   try {
-    const scrollerRect = scroller.getBoundingClientRect();
     snapPositions = positions.map(({ el, align }) => {
       const target = el as HTMLElement;
-      const elementRect = target.getBoundingClientRect();
       const clientWidth = target.clientWidth;
-      const left = elementRect.left - scrollerRect.left + scroller.scrollLeft;
+      const left = inlineOffset(scroller, target, state.dir);
       const styles = window.getComputedStyle(target);
       const marginStart = parseFloat(styles.scrollMarginInlineStart) || 0;
       const marginEnd = parseFloat(styles.scrollMarginInlineEnd) || 0;
@@ -112,9 +105,20 @@ export function findSnapPositions(
     restorePosition(stickyRestores);
   }
 
+  // Like native scroll snapping, slides past the end snap to the end
+  const maxScroll = Math.max(
+    state.scrollerScrollWidth - state.scrollerWidth,
+    0,
+  );
+
   // Filter out duplicates (i.e. in case of multiple rows)
   const filteredSnapPositions = snapPositions
     .filter((snapPosition) => snapPosition !== null)
+    .map((snapPosition) => ({
+      ...snapPosition,
+      // Back to a scrollLeft, which is negative in RTL
+      x: clamp(snapPosition.x, 0, maxScroll) * state.dir,
+    }))
     .reduce((acc: SnapPosition[], curr: SnapPosition) => {
       if (acc.length === 0 || acc[acc.length - 1].x !== curr.x) {
         acc.push(curr);
@@ -167,12 +171,7 @@ export function dragSnap(
     });
   }
   state.activeSnapPosition = newSnapPosition;
-  const slideX = clamp(
-    newSnapPosition.x,
-    Math.min((state.scrollerScrollWidth - state.scrollerWidth) * state.dir, 0),
-    Math.max((state.scrollerScrollWidth - state.scrollerWidth) * state.dir, 0),
-  );
-  const distance = slideX - target;
+  const distance = newSnapPosition.x - target;
   const force = distance * (1 - FRICTION) * (1 / FRICTION);
   return force;
 }
