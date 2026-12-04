@@ -20,7 +20,6 @@ export class BlossomCarousel extends HTMLElementBase {
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: "open" });
-    this.setAttribute("blossom-carousel", "true");
     const slot = document.createElement("slot");
     shadow.appendChild(slot);
   }
