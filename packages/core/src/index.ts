@@ -13,7 +13,9 @@ import {
   onSnapChanging,
   dragSnap,
   shouldSnap,
+  snapSelect,
 } from "./snap";
+import { createSnapProxy, supportsSnapProxy, type SnapProxy } from "./snapProxy";
 import { prev, next } from "./methods";
 
 
@@ -102,6 +104,8 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   let styleObserver: StyleObserver | null = null;
   let hasTouch = false;
   let inlineSnapType: string | null = null;
+  // Keeps native snapping on while dragging so scroll-state(snapped) queries match
+  let snapProxy: SnapProxy | null = null;
 
   function init() {
     scroller?.setAttribute("blossom-carousel", "true");
@@ -156,6 +160,13 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     if (hasMouse) {
       inlineSnapType = scroller.style.getPropertyValue("scroll-snap-type");
       scroller.style.setProperty("scroll-snap-type", "none");
+
+      if (state.hasSnap && supportsSnapProxy()) {
+        snapProxy = createSnapProxy();
+        scroller.setAttribute("snap-proxy", "true");
+        window.addEventListener("scrollsnapchanging", onNativeSnapEvent, true);
+        window.addEventListener("scrollsnapchange", onNativeSnapEvent, true);
+      }
     }
 
     scroller.setAttribute("has-snap", snap ? "true" : "false");
@@ -182,6 +193,11 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     state.isDragging = false;
 
     // Hand scroll snapping back to the browser
+    snapProxy?.release();
+    snapProxy = null;
+    scroller.removeAttribute("snap-proxy");
+    window.removeEventListener("scrollsnapchanging", onNativeSnapEvent, true);
+    window.removeEventListener("scrollsnapchange", onNativeSnapEvent, true);
     if (inlineSnapType !== null) {
       scroller.style.setProperty("scroll-snap-type", inlineSnapType);
       inlineSnapType = null;
@@ -234,7 +250,11 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       (state.scrollerScrollWidth - state.scrollerWidth - 4) * state.dir;
 
     if (state.hasSnap) {
+      // Measure the author's snap styles, not the proxy's
+      const proxyWasEngaged = snapProxy?.engaged;
+      snapProxy?.release();
       findSnapPositions(scroller, state);
+      if (proxyWasEngaged) engageSnapProxy(state.activeSnapPosition.target);
     } else {
       state.slidePositions = Array.from(scroller.children).map((el) => {
         const rect = (el as HTMLElement).getBoundingClientRect();
@@ -368,6 +388,26 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   }
 
   /*********************
+   ***** SNAP PROXY ****
+   *********************/
+
+  function engageSnapProxy(active: HTMLElement | null): void {
+    if (!snapProxy || !state.snapTargets.length) return;
+    // The snap area has to cover the snapport at every scroll position
+    const margin =
+      2 * Math.max(state.scrollerScrollWidth, state.scrollerScrollHeight);
+    snapProxy.engage(state.snapTargets, active, margin);
+  }
+
+  // While the proxy is engaged the browser fires its own snap events whenever
+  // the active target moves. Blossom dispatches its own, at the right moments.
+  function onNativeSnapEvent(e: Event): void {
+    if (e.isTrusted && e.target === scroller && snapProxy?.engaged) {
+      e.stopImmediatePropagation();
+    }
+  }
+
+  /*********************
    ******* REPEAT ******
    *********************/
 
@@ -441,10 +481,17 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
         if (!scroller) return false;
 
-        scroller.setAttribute("has-snap", snap ? "true" : "false");
+        // With the proxy, native snapping stays on while Blossom scrolls
+        scroller.setAttribute("has-snap", snap || snapProxy ? "true" : "false");
 
         // start ticker
         if (value && !isTicking.value) {
+          if (snapProxy && state.hasSnap) {
+            // Start from the target the scroller rests on
+            const resting = snapSelect(scroller.scrollLeft, 0, FRICTION, state);
+            state.activeSnapPosition = resting;
+            engageSnapProxy(resting.target);
+          }
           lastTick = performance.now();
           if (hasOverflow.x) target.x = scroller.scrollLeft;
           if (hasOverflow.y) target.y = scroller.scrollTop;
@@ -460,6 +507,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
         }
         // stop ticker
         else if (!value) {
+          snapProxy?.release();
           if (raf) cancelAnimationFrame(raf);
           raf = null;
           scroller.removeEventListener("scrollend", onScrollEnd);
@@ -519,6 +567,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     if (state.isDragging && state.hasSnap) {
       onSnapChanging(target.x, velocity.x, FRICTION, state);
     }
+    snapProxy?.setActive(state.activeSnapPosition.target);
 
     if (!state.isDragging && round(velocity.x, 12) === 0) {
       isTicking.value = false;

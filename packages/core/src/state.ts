@@ -20,6 +20,8 @@ export type CarouselState = {
   hasSnap: boolean;
   snapMandatory?: boolean;
   snapPositions: SnapPosition[];
+  /** Every element with a scroll-snap-align, including duplicates filtered out of snapPositions. */
+  snapTargets: HTMLElement[];
   activeSnapPosition: SnapPosition;
   dir: number;
 };
@@ -39,6 +41,7 @@ export function createState(): CarouselState {
     hasSnap: false,
     snapMandatory: false,
     snapPositions: [],
+    snapTargets: [],
     activeSnapPosition: { target: null, x: 0, y: 0 },
     dir: 1,
   };
