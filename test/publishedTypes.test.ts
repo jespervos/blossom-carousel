@@ -17,6 +17,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -201,6 +202,14 @@ beforeAll(() => {
 
 afterAll(() => {
   if (projectDir) fs.rmSync(projectDir, { recursive: true, force: true });
+});
+
+it("keeps the published minified core bundle below 4 kB gzip", () => {
+  const root = path.join(projectDir, "node_modules/@blossom-carousel/core");
+  // Vite ships the UMD entry minified, so no additional minifier is needed.
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const bundle = fs.readFileSync(path.join(root, manifest.main));
+  expect(gzipSync(bundle).length).toBeLessThan(4000);
 });
 
 describe.each(packages)("published @blossom-carousel/%s", (name) => {

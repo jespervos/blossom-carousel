@@ -71,3 +71,18 @@ export function getDescendants(root: Element): HTMLElement[] {
     ...getDescendants(child),
   ]);
 }
+
+/** Force inline styles on `el`. Returns a function that puts the old ones back. */
+export function overrideStyles(
+  el: HTMLElement,
+  styles: Record<string, string>,
+): () => void {
+  const old = Object.keys(styles).map((prop) => [
+    prop,
+    el.style.getPropertyValue(prop),
+    el.style.getPropertyPriority(prop),
+  ] as const);
+  for (const prop in styles) el.style.setProperty(prop, styles[prop], "important");
+  // Setting an empty value removes the property
+  return () => old.forEach((args) => el.style.setProperty(...args));
+}

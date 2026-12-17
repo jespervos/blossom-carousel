@@ -1,3 +1,4 @@
+import { alignedPosition } from "./methods";
 import type { SnapPosition } from "./types.js";
 import {
   dispatchScrollSnapChangeEvent,
@@ -5,7 +6,13 @@ import {
 } from "./events";
 import type { CarouselState } from "./state";
 import { FRICTION } from "./constants.js";
-import { clamp, getDescendants, inlineOffset, project } from "./utils.js";
+import {
+  clamp,
+  getDescendants,
+  inlineOffset,
+  overrideStyles,
+  project,
+} from "./utils.js";
 
 export type SnapStore = {
   positions: SnapPosition[];
@@ -15,61 +22,32 @@ export type SnapStore = {
 export function createSnapStore(): SnapStore {
   return {
     positions: [],
-    activePosition: { target: null, x: 0, y: 0 },
+    activePosition: { target: null, x: 0 },
   };
-}
-
-type PositionRestore = {
-  el: HTMLElement;
-  value: string;
-  priority: string;
-};
-
-function restorePosition(restores: PositionRestore[]): void {
-  for (const { el, value, priority } of restores) {
-    if (value) {
-      el.style.setProperty("position", value, priority);
-    } else {
-      el.style.removeProperty("position");
-    }
-  }
 }
 
 export function findSnapPositions(
   scroller: HTMLElement,
   state: CarouselState,
 ): void {
-  let positions: { align: string; el: HTMLElement | Element }[] = [];
-  const stickyRestores: PositionRestore[] = [];
+  const targets: HTMLElement[] = [];
+  const stickyRestores: (() => void)[] = [];
 
   // Snap targets can be at any depth, not only direct children
   for (const el of getDescendants(scroller)) {
     const styles = window.getComputedStyle(el);
-    const scrollSnapAlign = styles.scrollSnapAlign;
-
-    if (scrollSnapAlign !== "none") {
-      positions.push({
-        align: scrollSnapAlign,
-        el,
-      });
-    }
+    if (styles.scrollSnapAlign !== "none") targets.push(el);
 
     // Temporarily disable sticky positioning to get correct bounding rects
     if (styles.position === "sticky") {
-      stickyRestores.push({
-        el,
-        value: el.style.getPropertyValue("position"),
-        priority: el.style.getPropertyPriority("position"),
-      });
-      el.style.setProperty("position", "static", "important");
+      stickyRestores.push(overrideStyles(el, { position: "static" }));
     }
   }
 
-  let snapPositions: Array<SnapPosition | null>;
-
+  const snapPositions: SnapPosition[] = [];
+  const maxScroll = Math.max(state.scrollerScrollWidth - state.scrollerWidth, 0);
   try {
-    snapPositions = positions.map(({ el, align }) => {
-      const target = el as HTMLElement;
+    for (const target of targets) {
       const clientWidth = target.clientWidth;
       const left = inlineOffset(scroller, target, state.dir);
       const styles = window.getComputedStyle(target);
@@ -78,56 +56,24 @@ export function findSnapPositions(
       const snapAreaStart = left - marginStart;
       const snapAreaEnd = left + clientWidth + marginEnd;
 
-      switch (align) {
-        case "start":
-          return {
-            target,
-            x: snapAreaStart - state.scrollPadding.start,
-            y: 0,
-          };
-        case "end":
-          return {
-            target,
-            x: snapAreaEnd - state.scrollerWidth + state.scrollPadding.end,
-            y: 0,
-          };
-        case "center":
-          return {
-            target,
-            x: (snapAreaStart + snapAreaEnd) / 2 - state.scrollerWidth / 2,
-            y: 0,
-          };
-        default:
-          return null;
-      }
-    });
+      let x = alignedPosition(
+        snapAreaStart,
+        snapAreaEnd,
+        styles.scrollSnapAlign,
+        state,
+      );
+      if (x === undefined) continue;
+      // Clamp before deduplicating adjacent positions, including in RTL.
+      x = clamp(x, 0, maxScroll) * state.dir;
+      if (snapPositions[snapPositions.length - 1]?.x !== x)
+        snapPositions.push({ target, x });
+    }
   } finally {
-    restorePosition(stickyRestores);
+    stickyRestores.forEach((restore) => restore());
   }
-
-  // Like native scroll snapping, slides past the end snap to the end
-  const maxScroll = Math.max(
-    state.scrollerScrollWidth - state.scrollerWidth,
-    0,
-  );
-
-  // Filter out duplicates (i.e. in case of multiple rows)
-  const filteredSnapPositions = snapPositions
-    .filter((snapPosition) => snapPosition !== null)
-    .map((snapPosition) => ({
-      ...snapPosition,
-      // Back to a scrollLeft, which is negative in RTL
-      x: clamp(snapPosition.x, 0, maxScroll) * state.dir,
-    }))
-    .reduce((acc: SnapPosition[], curr: SnapPosition) => {
-      if (acc.length === 0 || acc[acc.length - 1].x !== curr.x) {
-        acc.push(curr);
-      }
-      return acc;
-    }, []);
-
-  state.snapPositions = filteredSnapPositions;
-  state.snapTargets = positions.map(({ el }) => el as HTMLElement);
+  state.snapPositions = snapPositions;
+  // The proxy needs every target, even when several share a position.
+  state.snapTargets = targets;
 }
 
 export function shouldSnap(
@@ -150,12 +96,18 @@ export function shouldSnap(
     0,
   );
   const proximityThreshold = snapportWidth / 3;
-  const nearestDistance = state.snapPositions.reduce(
-    (distance, position) => Math.min(distance, Math.abs(position.x - restingX)),
-    Number.POSITIVE_INFINITY,
-  );
+  const nearest = nearestSnap(state.snapPositions, restingX);
+  return Math.abs(nearest.x - restingX) <= proximityThreshold;
+}
 
-  return nearestDistance <= proximityThreshold;
+function nearestSnap(positions: SnapPosition[], x: number): SnapPosition {
+  return positions.reduce((prev, curr) =>
+    Math.abs(curr.x - x) < Math.abs(prev.x - x) ? curr : prev,
+  );
+}
+
+function snapDetail({ target }: SnapPosition) {
+  return { snapTargetInline: target, snapTargetBlock: target };
 }
 
 export function dragSnap(
@@ -166,10 +118,7 @@ export function dragSnap(
 ): number {
   const newSnapPosition = snapSelect(target, velocity, friction, state);
   if (newSnapPosition.x !== state.activeSnapPosition.x) {
-    dispatchScrollSnapChangingEvent(state.scroller, {
-      snapTargetInline: (newSnapPosition || state.activeSnapPosition).target,
-      snapTargetBlock: (newSnapPosition || state.activeSnapPosition).target,
-    });
+    dispatchScrollSnapChangingEvent(state.scroller, snapDetail(newSnapPosition));
   }
   state.activeSnapPosition = newSnapPosition;
   const distance = newSnapPosition.x - target;
@@ -185,21 +134,15 @@ export function snapSelect(
 ): SnapPosition {
   const restingX = project(target, velocity, friction);
   return state.snapPositions.length
-    ? state.snapPositions.reduce((prev, curr) =>
-        Math.abs(curr.x - restingX) < Math.abs(prev.x - restingX) ? curr : prev,
-      )
+    ? nearestSnap(state.snapPositions, restingX)
     : {
         target: null,
         x: clamp(restingX, Math.min(state.end, 0), Math.max(state.end, 0)),
-        y: 0,
       };
 }
 
 export function onScrollSnapChange(state: CarouselState): void {
-  dispatchScrollSnapChangeEvent(state.scroller, {
-    snapTargetInline: state.activeSnapPosition.target,
-    snapTargetBlock: state.activeSnapPosition.target,
-  });
+  dispatchScrollSnapChangeEvent(state.scroller, snapDetail(state.activeSnapPosition));
 }
 
 export function onSnapChanging(
@@ -211,9 +154,6 @@ export function onSnapChanging(
   const newSnapPosition = snapSelect(target, velocity, friction, state);
   if (newSnapPosition.x !== state.activeSnapPosition.x) {
     state.activeSnapPosition = newSnapPosition;
-    dispatchScrollSnapChangingEvent(state.scroller, {
-      snapTargetInline: (newSnapPosition || state.activeSnapPosition).target,
-      snapTargetBlock: (newSnapPosition || state.activeSnapPosition).target,
-    });
+    dispatchScrollSnapChangingEvent(state.scroller, snapDetail(newSnapPosition));
   }
 }

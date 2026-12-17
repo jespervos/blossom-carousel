@@ -47,8 +47,5 @@
     "tsup": "^8.5.1",
     "vite": "^8.2.2",
     "vite-plugin-dts": "^5.1.0"
-  },
-  "dependencies": {
-    "@bramus/style-observer": "^2.0.2"
   }
 }
