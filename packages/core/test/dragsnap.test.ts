@@ -139,3 +139,25 @@ it("reports the slide a free proximity glide stops at", () => {
   expect(resting).toBeGreaterThan(beforeGlide!);
   expect(drag.changed).toEqual([resting]);
 });
+
+it("reports the new slide soon after the glide stops moving", () => {
+  const drag = setup("x mandatory");
+  drag.down();
+  for (let i = 0; i < 6; i++) drag.move(30);
+  drag.up();
+
+  let stillSince = 0;
+  let count = 0;
+  let previous = drag.scroller.scrollLeft;
+  while (!drag.changed.length && count < 400) {
+    frame();
+    count++;
+    const left = drag.scroller.scrollLeft;
+    if (Math.abs(left - previous) > 0.1) stillSince = count;
+    previous = left;
+  }
+
+  expect(drag.changed).toHaveLength(1);
+  expect(previous).toBeCloseTo(drag.changed[0] * SLIDE, 0);
+  expect(count - stillSince).toBeLessThan(15);
+});

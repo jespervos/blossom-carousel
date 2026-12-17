@@ -561,6 +561,15 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       }
     }
 
+    // Stop once what is left of the glide is too small to see. Waiting for the
+    // velocity to reach zero would delay scrollend and scrollsnapchange.
+    const hasSettled =
+      !state.isDragging &&
+      Math.abs(velocity.x) < 0.05 &&
+      Math.abs(target.x - virtualScroll.x) < 0.25 &&
+      rubberBandOffset === 0;
+    if (hasSettled) virtualScroll.x = target.x;
+
     __scrollingInternally = true;
     scroller.scrollTo({
       left: virtualScroll.x,
@@ -576,7 +585,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     }
     snapProxy?.setActive(state.activeSnapPosition.target);
 
-    if (!state.isDragging && round(velocity.x, 12) === 0) {
+    if (hasSettled) {
       isTicking.value = false;
       dispatchScrollEndEvent(scroller);
       if (state.hasSnap) {
