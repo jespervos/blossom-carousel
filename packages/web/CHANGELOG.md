@@ -2,6 +2,21 @@
 
 All notable changes to `@blossom-carousel/web` are documented in this file.
 
+## 1.7.0 (2026-12-17)
+
+### Added
+
+- `@container scroll-state(snapped: …)` queries keep matching during a mouse drag and the glide after it, in browsers that support them ([#53](https://github.com/jespervos/blossom-carousel/pull/53)).
+- Slides that come through a native `<slot>` snap correctly, at any depth ([#52](https://github.com/jespervos/blossom-carousel/pull/52)).
+
+### Changed
+
+- Updated to [core 1.3.0](https://github.com/jespervos/blossom-carousel/blob/main/packages/core/CHANGELOG.md), which also fixes drag snapping at the end of a carousel and in right-to-left carousels, and dragging by images and links in Firefox. `scrollsnapchanging` fires once per slide during a drag, and `scrollsnapchange` sooner after it.
+
+### Fixed
+
+- `document.createElement("blossom-carousel")` works.
+
 ## 1.6.2 (2026-11-24)
 
 ### Fixed

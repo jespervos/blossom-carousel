@@ -2,6 +2,30 @@
 
 All notable changes to `@blossom-carousel/core` are documented in this file.
 
+## 1.3.0 (2026-12-17)
+
+### Added
+
+- `@container scroll-state(snapped: …)` queries keep matching during a mouse drag and the glide after it, in browsers that support them ([#53](https://github.com/jespervos/blossom-carousel/pull/53)).
+- Slides that come through a native `<slot>` snap correctly, at any depth ([#52](https://github.com/jespervos/blossom-carousel/pull/52)).
+
+### Changed
+
+- During a drag, `scrollsnapchanging` follows the scroll position instead of a position projected from the drag velocity. It fires once per slide, where it could go back and forth between two neighbours.
+- `scrollsnapchange` and `scrollend` fire sooner after a drag, once the carousel has visibly settled.
+- In Firefox, elements with `draggable="true"` inside a carousel can no longer be dragged on their own, as in Chrome and Safari.
+
+### Deprecated
+
+- `prev()` and `next()`. Scroll the element with native methods such as `scrollBy` instead.
+
+### Fixed
+
+- A drag near the end settles at the end, instead of jumping back a slide.
+- Drags in right-to-left carousels land on the right slide. The direction comes from computed styles, so it also works with CSS `direction` and inside a shadow root.
+- Carousels can be dragged by images and links in Firefox.
+- `destroy()` stops a drag in progress and restores `scroll-snap-type`.
+
 ## 1.2.0 (2026-11-24)
 
 ### Added
