@@ -106,6 +106,8 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   let inlineSnapType: string | null = null;
   // Keeps native snapping on while dragging so scroll-state(snapped) queries match
   let snapProxy: SnapProxy | null = null;
+  // Whether the glide after a drag is heading for a chosen snap position
+  let isGlidingToSnap = false;
 
   function init() {
     scroller?.setAttribute("blossom-carousel", "true");
@@ -330,6 +332,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
     distanceMovedSincePointerDown.x = 0;
     state.isDragging = true;
+    isGlidingToSnap = false;
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -369,6 +372,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       target.x * state.dir < 0 || target.x * state.dir > state.end * state.dir;
     if (shouldSnap(target.x, velocity.x, FRICTION, state) || isPastEdge) {
       velocity.x = dragSnap(target.x, velocity.x, FRICTION, state);
+      isGlidingToSnap = true;
     }
     preventGlobalClick();
   }
@@ -564,8 +568,11 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       behavior: "instant" as ScrollBehavior,
     });
 
-    if (state.isDragging && state.hasSnap) {
-      onSnapChanging(target.x, velocity.x, FRICTION, state);
+    // Like native scrolling, go by position alone until a snap position is
+    // chosen on release. Velocity is uneven while dragging, so a projected
+    // position would swing back and forth between two neighbouring slides.
+    if (state.hasSnap && !isGlidingToSnap) {
+      onSnapChanging(target.x, 0, FRICTION, state);
     }
     snapProxy?.setActive(state.activeSnapPosition.target);
 
