@@ -127,6 +127,7 @@ export function findSnapPositions(
     }, []);
 
   state.snapPositions = filteredSnapPositions;
+  state.snapTargets = positions.map(({ el }) => el as HTMLElement);
 }
 
 export function shouldSnap(

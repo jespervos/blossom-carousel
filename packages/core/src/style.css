@@ -36,9 +36,11 @@
       &:active {
         cursor: grabbing;
 
-        /* disable snapping when dragging */
-        @media (pointer: fine) {
-          scroll-snap-type: none !important;
+        /* disable snapping when dragging, unless snap-proxy keeps it on */
+        &:not([snap-proxy="true"]) {
+          @media (pointer: fine) {
+            scroll-snap-type: none !important;
+          }
         }
       }
     }
