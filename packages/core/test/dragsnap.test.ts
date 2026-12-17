@@ -304,3 +304,94 @@ it.each(["pointerup", "pointercancel", "destroy"])(
     expect(scroller.style.overflowY).toBe("auto");
   },
 );
+
+it.each(["pointerup", "pointercancel"])(
+  "settles and reports the end of a glide that a press interrupts (%s)",
+  (type) => {
+    const drag = setup("x mandatory");
+    const end = vi.fn();
+    drag.scroller.addEventListener("scrollend", end);
+    drag.down();
+    for (let i = 0; i < 5; i++) drag.move(60);
+    drag.up();
+    frame();
+    expect(end).not.toHaveBeenCalled();
+
+    drag.down();
+    frame();
+    window.dispatchEvent(new MouseEvent(type));
+    for (let i = 0; i < 300; i++) frame();
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(drag.changed).toHaveLength(1);
+    expect(drag.scroller.scrollLeft).toBeCloseTo(drag.changed[0] * SLIDE, 0);
+    expect(frames).toHaveLength(0);
+  },
+);
+
+it("springs back from the edge after a click during the bounce", () => {
+  const drag = setup("x mandatory");
+  drag.down();
+  for (let i = 0; i < 5; i++) drag.move(-60);
+  drag.up();
+  frame();
+  expect(drag.scroller.style.transform).not.toBe("");
+
+  drag.down();
+  frame();
+  drag.up();
+  for (let i = 0; i < 300; i++) frame();
+  expect(drag.scroller.style.transform).toBe("");
+});
+
+it("only swallows the click that follows a drag", () => {
+  const drag = setup("x mandatory");
+  const click = () => {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    drag.scroller.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  drag.down();
+  for (let i = 0; i < 5; i++) drag.move(60);
+  drag.up();
+  expect(click()).toBe(true);
+
+  // Pressing during the glide is a plain click
+  frame();
+  drag.down();
+  drag.up();
+  expect(click()).toBe(false);
+
+  // No click follows a canceled drag
+  drag.down();
+  drag.move(60);
+  window.dispatchEvent(new MouseEvent("pointercancel"));
+  expect(click()).toBe(false);
+});
+
+it.each([{ button: 2 }, { ctrlKey: true }])(
+  "leaves a press that opens the context menu alone (%j)",
+  (init) => {
+    const { scroller } = setup("x mandatory");
+    scroller.dispatchEvent(new MouseEvent("pointerdown", init));
+    expect(scroller.style.overflowX).toBe("auto");
+    const wheel = new WheelEvent("wheel", { deltaX: 20, cancelable: true });
+    scroller.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+  },
+);
+
+it("only blocks native wheel scrolling while the pointer is down", () => {
+  const add = vi.spyOn(HTMLElement.prototype, "addEventListener");
+  const remove = vi.spyOn(HTMLElement.prototype, "removeEventListener");
+  const drag = setup("x mandatory");
+  const blocking = () =>
+    add.mock.calls.filter(
+      ([type, , options]) =>
+        type === "wheel" && !(options as AddEventListenerOptions)?.passive,
+    );
+  expect(blocking()).toHaveLength(0);
+  drag.down();
+  expect(blocking()).toHaveLength(1);
+  drag.up();
+  expect(remove).toHaveBeenCalledWith("wheel", blocking()[0][1]);
+});

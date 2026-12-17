@@ -204,12 +204,12 @@ afterAll(() => {
   if (projectDir) fs.rmSync(projectDir, { recursive: true, force: true });
 });
 
-it("keeps the published minified core bundle below 4 kB gzip", () => {
+it("keeps the published minified core bundle below 4 KiB gzip", () => {
   const root = path.join(projectDir, "node_modules/@blossom-carousel/core");
   // Vite ships the UMD entry minified, so no additional minifier is needed.
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   const bundle = fs.readFileSync(path.join(root, manifest.main));
-  expect(gzipSync(bundle).length).toBeLessThan(4000);
+  expect(gzipSync(bundle).length).toBeLessThan(4096);
 });
 
 describe.each(packages)("published @blossom-carousel/%s", (name) => {

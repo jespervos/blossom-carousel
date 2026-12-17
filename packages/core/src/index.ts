@@ -69,7 +69,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       if (value) {
         scroller.setAttribute("has-overflow", "true");
         scroller.addEventListener("pointerdown", onPointerDown);
-        scroller.addEventListener("wheel", onWheel);
+        scroller.addEventListener("wheel", onWheel, { passive: true });
       } else {
         scroller.removeAttribute("has-overflow");
         scroller.removeEventListener("pointerdown", onPointerDown);
@@ -284,6 +284,8 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   let virtualScroll = 0;
 
   function onPointerDown(e: PointerEvent): void {
+    // A context menu (Ctrl+click on macOS) can swallow the pointerup event.
+    if (e.button || e.ctrlKey) return;
     virtualScroll = target = scroller.scrollLeft;
     pointerStart = e.clientX;
     velocity = dragDistance = 0;
@@ -295,6 +297,8 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     setTicking(true);
     scrollInstantly(target);
 
+    // Not passive, so only listen while the lock is held.
+    scroller.addEventListener("wheel", onLockedWheel);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerUp);
@@ -316,6 +320,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   }
 
   function stopDragging() {
+    scroller.removeEventListener("wheel", onLockedWheel);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);
@@ -326,9 +331,13 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   function onPointerUp(e: PointerEvent): void {
     stopDragging();
     updateOverflow();
-    if (e.type === "pointercancel" || !overflowX || dragDistance <= 10)
-      return setTicking(false);
-    velocity *= 2;
+    const hasDragged = e.type === "pointerup" && dragDistance > 10;
+    if (hasDragged) preventGlobalClick();
+    // A press that never moved the carousel has nothing to settle.
+    if (raf === undefined) return setTicking(false);
+    // A click or cancel during a glide still settles, so that the rubber band
+    // springs back and the scroll end events fire.
+    velocity = hasDragged ? velocity * 2 : 0;
 
     const isPastEdge =
       target * state.dir < 0 || target * state.dir > state.end * state.dir;
@@ -336,15 +345,19 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       velocity = dragSnap(target, velocity, FRICTION, state);
       isGlidingToSnap = true;
     }
-    preventGlobalClick();
   }
 
   function onWheel(e: WheelEvent): void {
-    // Ignore residual horizontal input until release. Leave vertical scrolling native.
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      if (dragLock) e.preventDefault();
-      else setTicking(false);
-    }
+    if (!dragLock && isHorizontal(e)) setTicking(false);
+  }
+
+  // Ignore residual horizontal input until release. Leave vertical scrolling native.
+  function onLockedWheel(e: WheelEvent): void {
+    if (isHorizontal(e)) e.preventDefault();
+  }
+
+  function isHorizontal(e: WheelEvent): boolean {
+    return Math.abs(e.deltaX) > Math.abs(e.deltaY);
   }
 
   function onKeydown(e: KeyboardEvent): void {
