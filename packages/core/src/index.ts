@@ -4,7 +4,7 @@ import type { Point, HasOverflow, CarouselOptions, AlignOption } from "./types";
 export type { AlignOption, CarouselOptions, HasOverflow } from "./types";
 import StyleObserver, { ReturnFormat } from '@bramus/style-observer';
 import { createState } from "./state";
-import { damp, round, resolveCSSLength } from "./utils";
+import { damp, getSlides, round, resolveCSSLength } from "./utils";
 import { FRICTION, DAMPING } from "./constants";
 import { dispatchOverscrollEvent, dispatchScrollEndEvent } from "./events";
 import {
@@ -101,6 +101,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
   let restoreScrollMethods: () => void;
   let styleObserver: StyleObserver | null = null;
   let hasTouch = false;
+  let inlineSnapType: string | null = null;
 
   function init() {
     scroller?.setAttribute("blossom-carousel", "true");
@@ -120,6 +121,10 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       childList: true,
       subtree: true,
     });
+
+    // The MutationObserver does not see slides that come through a <slot>
+    scroller.addEventListener("slotchange", onMutation);
+    scroller.addEventListener("dragstart", onDragStart);
 
     styleObserver = new StyleObserver(
       (values) => {
@@ -143,13 +148,13 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       "(hover: hover) and (pointer: fine)",
     ).matches;
 
-    state.dir = scroller.closest('[dir="rtl"]') ? -1 : 1;
-
-    const { scrollSnapType } = window.getComputedStyle(scroller);
+    const { direction, scrollSnapType } = window.getComputedStyle(scroller);
+    state.dir = direction === "rtl" ? -1 : 1;
     state.hasSnap = scrollSnapType !== "none";
     state.snapMandatory = scrollSnapType.includes("mandatory");
     scroller.style.setProperty("--snap-type", scrollSnapType);
     if (hasMouse) {
+      inlineSnapType = scroller.style.getPropertyValue("scroll-snap-type");
       scroller.style.setProperty("scroll-snap-type", "none");
     }
 
@@ -166,9 +171,24 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     scroller.removeAttribute("blossom-carousel");
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
+    scroller.removeEventListener("slotchange", onMutation);
+    scroller.removeEventListener("dragstart", onDragStart);
     styleObserver?.unobserve(scroller);
-    if (raf) cancelAnimationFrame(raf);
 
+    // Stop dragging: this also removes the pointerdown and wheel listeners
+    hasOverflow.x = false;
+    hasOverflow.y = false;
+    isTicking.value = false;
+    state.isDragging = false;
+
+    // Hand scroll snapping back to the browser
+    if (inlineSnapType !== null) {
+      scroller.style.setProperty("scroll-snap-type", inlineSnapType);
+      inlineSnapType = null;
+    }
+
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("keydown", onKeydown);
     scroller.removeEventListener("scroll", onScroll);
 
@@ -209,7 +229,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     state.padding.start = resolveCSSLength(scroller, styles.paddingInlineStart);
     state.scrollPadding.start = resolveCSSLength(scroller, styles.scrollPaddingInlineStart);
     state.scrollPadding.end = resolveCSSLength(scroller, styles.scrollPaddingInlineEnd);
-    state.dir = scroller.closest('[dir="rtl"]') ? -1 : 1;
+    state.dir = styles.direction === "rtl" ? -1 : 1;
     state.end =
       (state.scrollerScrollWidth - state.scrollerWidth - 4) * state.dir;
 
@@ -230,6 +250,12 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       });
     }
     if (options?.repeat) onRepeat(null, null);
+  }
+
+  // Native image and link dragging would end the drag. style.css turns it off
+  // too, but Firefox ignores that and it cannot reach slotted slides.
+  function onDragStart(e: DragEvent): void {
+    e.preventDefault();
   }
 
   function onMutation(): void {
@@ -319,7 +345,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     if (hasOverflow.x) velocity.x *= 2;
     if (hasOverflow.y) velocity.y *= 2;
 
-    if (shouldSnap(target.x, velocity.x, FRICTION, state) || target.x < 0 || target.x > state.end) {
+    const isPastEdge =
+      target.x * state.dir < 0 || target.x * state.dir > state.end * state.dir;
+    if (shouldSnap(target.x, velocity.x, FRICTION, state) || isPastEdge) {
       velocity.x = dragSnap(target.x, velocity.x, FRICTION, state);
     }
     preventGlobalClick();
@@ -351,7 +379,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     const distanceToEndEdge =
       scrollStart -
       (state.scrollerScrollWidth - state.scrollerWidth - state.padding.end);
-    const slides = Array.from(scroller.children) as HTMLElement[];
+    const slides = getSlides(scroller);
 
     const offsetSlides = (
       startIdx: number,
@@ -584,7 +612,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     hasOverflow,
     init,
     destroy,
+    /** @deprecated Scroll the element with native methods such as `scrollBy`. */
     prev: (opts?: { align?: AlignOption }) => prev(state, opts),
+    /** @deprecated Scroll the element with native methods such as `scrollBy`. */
     next: (opts?: { align?: AlignOption }) => next(state, opts),
   };
 };

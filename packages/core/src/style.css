@@ -43,7 +43,8 @@
       }
     }
 
-    & > * {
+    & > :where(:not(slot)),
+    & > slot::slotted(*) {
       display: inline-block;
       white-space: initial;
       vertical-align: top;

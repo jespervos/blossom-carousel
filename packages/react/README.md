@@ -70,6 +70,13 @@ Renders as
 Place previous, next, and dot controls outside the carousel with `<BlossomPrev>`, `<BlossomNext>`, and `<BlossomDots>`. Link them to the carousel with an `id` on `<BlossomCarousel>`, and a matching `for` prop on each control and mark slides with `data-blossom-slide`.
 
 ```jsx
+import {
+  BlossomCarousel,
+  BlossomPrev,
+  BlossomNext,
+  BlossomDots,
+} from "@blossom-carousel/react";
+
 <BlossomCarousel id="my-carousel">
   {Array.from({ length: 12 }, (_, i) => (
     <div key={i} data-blossom-slide>
@@ -86,12 +93,26 @@ Place previous, next, and dot controls outside the carousel with `<BlossomPrev>`
 #### Prev/Next Buttons
 `<BlossomPrev>` and `<BlossomNext>` are aware of configured scroll-snap and will navigate between snap points. When no scroll-snap is configured, they will slide the carousel proportionally.
 
-Pass children to replace the default button icon.
+Pass children to replace the default button text.
 
 ```jsx
 <BlossomPrev for="my-carousel">
   <span>Previous</span>
 </BlossomPrev>
+```
+
+#### Custom navigation UI
+
+`useBlossomNavigation` exposes the same state the built-in controls use: `canPrev`, `canNext`, `activeIndex`, and `count`. Pass it the `id` of the carousel.
+
+```jsx
+import { useBlossomNavigation } from "@blossom-carousel/react";
+
+function SlideCounter() {
+  const { activeIndex, count } = useBlossomNavigation("my-carousel");
+
+  return <p>{activeIndex + 1} / {count}</p>;
+}
 ```
 
 #### Dots
@@ -100,6 +121,7 @@ Default styles can be themed with CSS custom properties on the component or any 
 
 ```css
 /* defaults */
+--blossom-dots-gap: 0.5rem;
 --blossom-dot-size: 0.625rem;
 --blossom-dot-radius: 50%;
 --blossom-dot-color: currentColor;

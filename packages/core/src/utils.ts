@@ -39,3 +39,35 @@ export function resolveCSSLength(parent: Element, value: string): number {
   container.remove();
   return resolved;
 }
+
+/** How far `el` sits from the scroller's inline-start edge when unscrolled. */
+export function inlineOffset(
+  scroller: Element,
+  el: Element,
+  dir: number,
+): number {
+  const a = scroller.getBoundingClientRect();
+  const b = el.getBoundingClientRect();
+  const offset = dir < 0 ? a.right - b.right : b.left - a.left;
+  return offset + scroller.scrollLeft * dir;
+}
+
+/** The scroller's direct children, looking through a native `<slot>`. */
+export function getSlides(scroller: Element): HTMLElement[] {
+  return Array.from(scroller.children).flatMap((child) =>
+    child instanceof HTMLSlotElement
+      ? child.assignedElements({ flatten: true })
+      : child,
+  ) as HTMLElement[];
+}
+
+/** Every element inside `root`, with native `<slot>`s replaced by their content. */
+export function getDescendants(root: Element): HTMLElement[] {
+  const slotted =
+    root instanceof HTMLSlotElement ? root.assignedElements() : [];
+  const children = slotted.length ? slotted : Array.from(root.children);
+  return children.flatMap((child) => [
+    ...(child instanceof HTMLSlotElement ? [] : [child as HTMLElement]),
+    ...getDescendants(child),
+  ]);
+}
