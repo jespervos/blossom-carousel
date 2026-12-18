@@ -2,6 +2,24 @@
 
 All notable changes to `@blossom-carousel/core` are documented in this file.
 
+## 1.4.0 (2026-12-18)
+
+### Changed
+
+- The bundle is about 27% smaller: 4.0 kB minified and gzipped, down from 5.4 kB. Core no longer has any runtime dependencies ([#54](https://github.com/jespervos/blossom-carousel/pull/54)).
+- Pressing the carousel while it still scrolls from a trackpad flick stops it right there, so a drag takes over immediately. Native horizontal scrolling is locked until release.
+- Only the primary mouse button starts a drag. Ctrl+click, which opens the context menu on macOS, no longer does.
+- Blossom only drags horizontally and no longer writes `scrollTop`. Unfinished support for vertical dragging is removed.
+
+### Deprecated
+
+- `hasOverflow.y`. It is always `false`.
+
+### Fixed
+
+- The first movement of a drag is no longer lost.
+- Native snap events during a drag are also intercepted inside a shadow root.
+
 ## 1.3.0 (2026-12-17)
 
 ### Added

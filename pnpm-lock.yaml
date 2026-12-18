@@ -57,8 +57,8 @@ importers:
   packages/react:
     dependencies:
       '@blossom-carousel/core':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: ^1.4.0
+        version: 1.4.0
       react:
         specifier: '>=18.0.0'
         version: 19.2.4
@@ -88,8 +88,8 @@ importers:
   packages/svelte:
     dependencies:
       '@blossom-carousel/core':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: ^1.4.0
+        version: 1.4.0
     devDependencies:
       '@blossom-carousel/navigation':
         specifier: workspace:*
@@ -113,8 +113,8 @@ importers:
   packages/vue:
     dependencies:
       '@blossom-carousel/core':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: ^1.4.0
+        version: 1.4.0
       vue:
         specifier: ^3.5.42
         version: 3.5.44(typescript@6.0.3)
@@ -141,8 +141,8 @@ importers:
   packages/web:
     devDependencies:
       '@blossom-carousel/core':
-        specifier: ^1.3.0
-        version: 1.3.0
+        specifier: ^1.4.0
+        version: 1.4.0
       '@blossom-carousel/navigation':
         specifier: workspace:*
         version: link:../navigation
@@ -213,16 +213,12 @@ packages:
     resolution: {integrity: sha512-Vj1jF3cPfxg7OAfoI7QnVKLoILlm2JF9pnVHrX8qx7AHMiYWT+NDAA7jChlNgRS4WTLc/fD1lXLmPixluj+3Gg==}
     engines: {node: '>=6.9.0'}
 
-  '@blossom-carousel/core@1.3.0':
-    resolution: {integrity: sha512-l7IWfAUUTybT1K/vRkeFmrCoSmpsz4aDMXKTJKXlyMQ2iFIVVl6Yp7yT8U2aqpQ9nNUFO5l2PdakyaYsh64Meg==}
+  '@blossom-carousel/core@1.4.0':
+    resolution: {integrity: sha512-Bl2d6ij+ShmUbfMjJuzkvEK3H8N6GXDw/+mxBqf/OwBw6rCBX8GbYCDpym0FEzthwdLHkvH365UKuAxRwDOmaQ==}
 
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
     hasBin: true
-
-  '@bramus/style-observer@2.0.2':
-    resolution: {integrity: sha512-oRKamZ9Z637pAZgNGJIbNGiFoYQSeA47PpU4K8hXZq9lQcPu35BCqMG9d9J/ab2CB/0XlXq6ToMnVhHF8mLNqg==}
-    engines: {node: '>=12'}
 
   '@csstools/color-helpers@6.0.2':
     resolution: {integrity: sha512-LMGQLS9EuADloEFkcTBR3BwV/CGHV7zyDxVRtVDTwdI2Ca4it0CCVTT9wCkxSgokjE5Ho41hEPgb8OEUwoXr6Q==}
@@ -1835,15 +1831,11 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@blossom-carousel/core@1.3.0':
-    dependencies:
-      '@bramus/style-observer': 2.0.2
+  '@blossom-carousel/core@1.4.0': {}
 
   '@bramus/specificity@2.4.2':
     dependencies:
       css-tree: 3.2.1
-
-  '@bramus/style-observer@2.0.2': {}
 
   '@csstools/color-helpers@6.0.2': {}
 

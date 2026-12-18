@@ -2,6 +2,12 @@
 
 All notable changes to `@blossom-carousel/web` are documented in this file.
 
+## 1.7.1 (2026-12-18)
+
+### Changed
+
+- Updated to [core 1.4.0](https://github.com/jespervos/blossom-carousel/blob/main/packages/core/CHANGELOG.md), which is about 27% smaller and lets a mouse drag take over immediately from a trackpad flick ([#54](https://github.com/jespervos/blossom-carousel/pull/54)). Only the primary mouse button starts a drag, and Ctrl+click no longer does.
+
 ## 1.7.0 (2026-12-17)
 
 ### Added
