@@ -1,76 +1,49 @@
 import type { CarouselState } from "./state";
 import type { AlignOption } from "./types";
 
-const alignmentMap = {
-  center: (l: number, w: number, state: CarouselState) =>
-    l + w * 0.5 - state.scrollerWidth / 2,
-  end: (l: number, w: number, state: CarouselState) =>
-    l + w - state.scrollerWidth + state.scrollPadding.end,
-  start: (l: number, w: number, state: CarouselState) =>
-    l - state.scrollPadding.start,
-} as const;
-
-function alignedPosition(
-  left: number,
-  width: number,
-  align: AlignOption | undefined,
+export function alignedPosition(
+  start: number,
+  end: number,
+  align: string,
   state: CarouselState,
-): number {
-  if (state.hasSnap) return left;
-  const alignFn = alignmentMap[(align || "start") as keyof typeof alignmentMap];
-  return alignFn(left, width, state);
+): number | undefined {
+  switch (align) {
+    case "start": return start - state.scrollPadding.start;
+    case "end": return end - state.scrollerWidth + state.scrollPadding.end;
+    case "center": return (start + end) / 2 - state.scrollerWidth / 2;
+  }
 }
 
-function findTargetPosition(
-  dir: "prev" | "next",
-  align: AlignOption | undefined,
+function navigate(
   state: CarouselState,
-): number | null {
-  if (!state.scroller) return null;
+  step: -1 | 1,
+  align?: AlignOption,
+): void {
+  if (!state.scroller) return;
 
   const left = state.scroller.scrollLeft;
   const positions = state.snapPositions.length
     ? state.snapPositions
     : state.slidePositions;
 
-  if (dir === "prev") {
-    for (let i = positions.length - 1; i >= 0; i--) {
-      const posX = alignedPosition(
-        positions[i].x,
-        positions[i].width || 0,
-        align,
-        state,
-      );
-      if (posX < left - 1) return posX;
-    }
-  } else {
-    for (let i = 0; i < positions.length; i++) {
-      const posX = alignedPosition(
-        positions[i].x,
-        positions[i].width || 0,
-        align,
-        state,
-      );
-      if (posX > left + 1) return posX;
+  const start = step === 1 ? 0 : positions.length - 1;
+  for (let i = start; i >= 0 && i < positions.length; i += step) {
+    const { x, width } = positions[i];
+    const target = state.hasSnap
+      ? x
+      : alignedPosition(x, x + (width || 0), align || "start", state);
+    if (target === undefined) continue;
+    if (step === 1 ? target > left + 1 : target < left - 1) {
+      state.scroller.scrollTo({ left: target, behavior: "smooth" });
+      return;
     }
   }
-  return null;
 }
 
-export function prev(
-  state: CarouselState,
-  { align }: { align?: AlignOption } = {},
-): void {
-  const targetPosition = findTargetPosition("prev", align, state);
-  if (targetPosition === null) return;
-  state.scroller!.scrollTo({ left: targetPosition, behavior: "smooth" });
+export function prev(state: CarouselState, { align }: { align?: AlignOption } = {}) {
+  navigate(state, -1, align);
 }
 
-export function next(
-  state: CarouselState,
-  { align }: { align?: AlignOption } = {},
-): void {
-  const targetPosition = findTargetPosition("next", align, state);
-  if (targetPosition === null) return;
-  state.scroller!.scrollTo({ left: targetPosition, behavior: "smooth" });
+export function next(state: CarouselState, { align }: { align?: AlignOption } = {}) {
+  navigate(state, 1, align);
 }

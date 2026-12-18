@@ -1,8 +1,24 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSnapProxy, supportsSnapProxy } from "../src/snapProxy";
+import { describe, expect, it } from "vitest";
+import { createSnapProxy } from "../src/snapProxy";
+import { createState } from "../src/state";
 
-function slides(count: number): HTMLElement[] {
-  return Array.from({ length: count }, () => document.createElement("div"));
+function setup(count: number) {
+  const slides = Array.from({ length: count }, () =>
+    document.createElement("div"),
+  );
+  const state = createState();
+  state.scrollerScrollWidth = 1000;
+  state.snapTargets = slides;
+  const proxy = createSnapProxy(state);
+  return {
+    slides,
+    state,
+    proxy,
+    hold(target: HTMLElement) {
+      state.activeSnapPosition = { target, x: 0 };
+      proxy.hold();
+    },
+  };
 }
 
 const align = (el: HTMLElement) => [
@@ -11,55 +27,54 @@ const align = (el: HTMLElement) => [
 ];
 
 describe("snapProxy", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("only leaves the active target snappable, with a snap area covering the scroll range", () => {
-    const [a, b, c] = slides(3);
-    const proxy = createSnapProxy();
+    const { slides, hold } = setup(3);
+    const [a, b, c] = slides;
 
-    proxy.engage([a, b, c], b, 2000);
+    hold(b);
 
-    expect(proxy.engaged).toBe(true);
     expect(align(a)).toEqual(["none", "important"]);
     expect(align(c)).toEqual(["none", "important"]);
     expect(align(b)).toEqual(["", ""]);
-    expect(b.style.getPropertyValue("scroll-margin-left")).toBe("2000px");
-    expect(b.style.getPropertyValue("scroll-margin-right")).toBe("2000px");
-    expect(a.style.getPropertyValue("scroll-margin-left")).toBe("");
+    for (const side of ["right", "left"]) {
+      expect(b.style.getPropertyValue(`scroll-margin-${side}`)).toBe("2000px");
+      expect(a.style.getPropertyValue(`scroll-margin-${side}`)).toBe("");
+    }
   });
 
   it("moves the snap area to a new active target", () => {
-    const [a, b, c] = slides(3);
-    const proxy = createSnapProxy();
-    proxy.engage([a, b, c], a, 2000);
+    const { slides, hold } = setup(3);
+    const [a, b, c] = slides;
+    hold(a);
 
-    proxy.setActive(c);
+    hold(c);
 
     expect(align(a)).toEqual(["none", "important"]);
     expect(a.style.getPropertyValue("scroll-margin-left")).toBe("");
+    expect(align(b)).toEqual(["none", "important"]);
     expect(align(c)).toEqual(["", ""]);
     expect(c.style.getPropertyValue("scroll-margin-left")).toBe("2000px");
   });
 
   it("keeps the author's inline styles on the active target and restores them all on release", () => {
-    const [a, b] = slides(2);
+    const { slides, proxy, hold } = setup(2);
+    const [a, b] = slides;
     a.style.setProperty("scroll-snap-align", "start", "important");
     a.style.setProperty("scroll-margin-left", "12px");
     b.style.setProperty("scroll-snap-align", "center");
     b.style.setProperty("translate", "10px 0");
-    const proxy = createSnapProxy();
 
-    proxy.engage([a, b], a, 2000);
+    hold(a);
     expect(align(a)).toEqual(["start", "important"]);
     expect(a.style.getPropertyValue("scroll-margin-left")).toBe("2000px");
 
-    // Other code (e.g. repeat) keeps styling slides while the proxy is engaged
+    // Other code (e.g. repeat) keeps styling slides while the proxy holds them
     b.style.setProperty("translate", "20px 0");
+    // Moving there and back must not lose the originals
+    hold(b);
+    hold(a);
     proxy.release();
 
-    expect(proxy.engaged).toBe(false);
     expect(align(a)).toEqual(["start", "important"]);
     expect(a.style.getPropertyValue("scroll-margin-left")).toBe("12px");
     expect(a.style.getPropertyValue("scroll-margin-right")).toBe("");
@@ -67,38 +82,27 @@ describe("snapProxy", () => {
     expect(b.style.getPropertyValue("translate")).toBe("20px 0");
   });
 
-  it("does nothing when moved while released", () => {
-    const [a, b] = slides(2);
-    const proxy = createSnapProxy();
+  it("does nothing when released without holding", () => {
+    const { slides, proxy } = setup(2);
 
-    proxy.setActive(a);
     proxy.release();
 
-    expect(a.getAttribute("style")).toBeNull();
-    expect(b.getAttribute("style")).toBeNull();
+    for (const el of slides) expect(el.getAttribute("style")).toBeNull();
   });
 
-  it("restores the previous targets when engaged again", () => {
-    const [a, b, c] = slides(3);
-    const proxy = createSnapProxy();
-    proxy.engage([a, b], a, 2000);
+  it("takes on new targets after a release", () => {
+    const { slides, state, proxy, hold } = setup(2);
+    const [a, b] = slides;
+    const c = document.createElement("div");
+    hold(a);
 
     // b was removed from the carousel, c was added
-    proxy.engage([a, c], c, 2000);
+    proxy.release();
+    state.snapTargets = [a, c];
+    hold(c);
 
-    expect(b.style.getPropertyValue("scroll-snap-align")).toBe("");
+    expect(align(b)).toEqual(["", ""]);
     expect(align(a)).toEqual(["none", "important"]);
     expect(c.style.getPropertyValue("scroll-margin-left")).toBe("2000px");
-  });
-
-  it("is only supported where scroll-state container queries are", () => {
-    vi.stubGlobal("CSS", { supports: () => false });
-    expect(supportsSnapProxy()).toBe(false);
-
-    vi.stubGlobal("CSS", {
-      supports: (prop: string, value: string) =>
-        prop === "container-type" && value === "scroll-state",
-    });
-    expect(supportsSnapProxy()).toBe(true);
   });
 });

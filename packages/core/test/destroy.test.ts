@@ -29,7 +29,7 @@ describe("destroy", () => {
   });
 
   it.each(["", "x mandatory"])(
-    "restores the inline scroll-snap-type (%j)",
+    "restores inline transitions and scroll-snap-type (%j)",
     (snapType) => {
       vi.stubGlobal(
         "ResizeObserver",
@@ -43,6 +43,7 @@ describe("destroy", () => {
       scroller.scrollTo = vi.fn();
       scroller.scrollBy = vi.fn();
       scroller.style.setProperty("scroll-snap-type", snapType);
+      scroller.style.setProperty("transition-duration", "2s", "important");
       vi.spyOn(window, "getComputedStyle").mockReturnValue({
         scrollSnapType: "x mandatory",
         getPropertyValue: () => "",
@@ -54,6 +55,9 @@ describe("destroy", () => {
       expect(scroller.style.getPropertyValue("scroll-snap-type")).toBe("none");
 
       blossom.destroy();
+      expect(scroller.style.transitionDuration).toBe("2s");
+      expect(scroller.style.getPropertyPriority("transition-duration")).toBe("important");
+      expect(scroller.style.transitionProperty).toBe("");
       expect(scroller.style.getPropertyValue("scroll-snap-type")).toBe(
         snapType,
       );

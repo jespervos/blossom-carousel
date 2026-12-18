@@ -1,10 +1,9 @@
 import "./style.css";
-import type { Point, HasOverflow, CarouselOptions, AlignOption } from "./types";
+import type { HasOverflow, CarouselOptions, AlignOption } from "./types";
 
 export type { AlignOption, CarouselOptions, HasOverflow } from "./types";
-import StyleObserver, { ReturnFormat } from '@bramus/style-observer';
 import { createState } from "./state";
-import { damp, getSlides, round, resolveCSSLength } from "./utils";
+import { damp, getSlides, overrideStyles, round, resolveCSSLength } from "./utils";
 import { FRICTION, DAMPING } from "./constants";
 import { dispatchOverscrollEvent, dispatchScrollEndEvent } from "./events";
 import {
@@ -15,7 +14,7 @@ import {
   shouldSnap,
   snapSelect,
 } from "./snap";
-import { createSnapProxy, supportsSnapProxy, type SnapProxy } from "./snapProxy";
+import { createSnapProxy, type SnapProxy } from "./snapProxy";
 import { prev, next } from "./methods";
 
 
@@ -52,199 +51,180 @@ function registerScrollIntoViewIntercept(
 export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) => {
   const state = createState();
   state.scroller = scroller;
-  let snap = <boolean>true;
-  const pointerStart: Point = { x: 0, y: 0 };
-  const target: Point = { x: 0, y: 0 };
-  const velocity: Point = { x: 0, y: 0 };
-  const distanceMovedSincePointerDown: Point = new Proxy(
-    { x: 0, y: 0 },
-    {
-      set(target, prop: keyof Point, value) {
-        const old = target[prop];
-        if (old === value) return true;
-
-        target[prop] = value;
-
-        if (target.x >= 10 || target.y >= 10) {
-          isTicking.value = true;
-        }
-
-        return true;
-      },
+  // While dragging, this holds the function that restores native scrolling.
+  let dragLock: (() => void) | undefined;
+  let pointerStart = 0;
+  let target = 0;
+  let velocity = 0;
+  let dragDistance = 0;
+  let overflowX = false;
+  const hasOverflow: HasOverflow = {
+    y: false,
+    get x() {
+      return overflowX;
     },
-  );
-  const hasOverflow: HasOverflow = new Proxy(
-    { x: false, y: false },
-    {
-      set(target, prop: keyof HasOverflow, value) {
-        const old = target[prop];
-        if (old === value) return true;
-
-        target[prop] = value;
-
-        if (target.x || target.y) {
-          scroller.setAttribute("has-overflow", "true");
-          scroller.addEventListener("pointerdown", onPointerDown);
-          scroller.addEventListener("wheel", onWheel, { passive: true });
-        } else {
-          scroller.removeAttribute("has-overflow");
-          scroller.removeEventListener("pointerdown", onPointerDown);
-          scroller.removeEventListener("wheel", onWheel);
-        }
-
-        return true;
-      },
+    set x(value) {
+      if (value === overflowX) return;
+      overflowX = value;
+      if (value) {
+        scroller.setAttribute("has-overflow", "true");
+        scroller.addEventListener("pointerdown", onPointerDown);
+        scroller.addEventListener("wheel", onWheel, { passive: true });
+      } else {
+        scroller.removeAttribute("has-overflow");
+        scroller.removeEventListener("pointerdown", onPointerDown);
+        scroller.removeEventListener("wheel", onWheel);
+        setTicking(false);
+      }
     },
-  );
-  let raf: number | null = null;
-  let links: NodeListOf<HTMLAnchorElement> | null = null;
-  let resizeObserver: ResizeObserver | null = null;
-  let mutationObserver: MutationObserver | null = null;
-  let restoreScrollMethods: () => void;
-  let styleObserver: StyleObserver | null = null;
-  let hasTouch = false;
-  let inlineSnapType: string | null = null;
+  };
+  let raf: number | undefined;
+  const cleanups: (() => void)[] = [];
+
+  // Keep each initialization listener paired with its exact removal options.
+  type Events = HTMLElementEventMap & {
+    scrollsnapchange: Event;
+    scrollsnapchanging: Event;
+  };
+  function listen<K extends keyof Events>(
+    element: HTMLElement | Window,
+    type: K,
+    handler: (event: Events[K]) => void,
+    capture = false,
+  ) {
+    element.addEventListener(type, handler as EventListener, capture);
+    cleanups.push(() =>
+      element.removeEventListener(type, handler as EventListener, capture),
+    );
+  }
+
+  let paddingStart = 0;
+  let paddingEnd = 0;
   // Keeps native snapping on while dragging so scroll-state(snapped) queries match
   let snapProxy: SnapProxy | null = null;
   // Whether the glide after a drag is heading for a chosen snap position
   let isGlidingToSnap = false;
 
   function init() {
-    scroller?.setAttribute("blossom-carousel", "true");
-    links = scroller?.querySelectorAll("a[href]") || null;
-    links?.forEach((el) => {
-      el.addEventListener("click", onLinkClick);
+    scroller.setAttribute("blossom-carousel", "true");
+    scroller.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((el) => {
+      listen(el, "click", onLinkClick);
     });
-    window.addEventListener("keydown", onKeydown);
-    scroller.addEventListener("scroll", onScroll);
+    listen(window, "keydown", onKeydown);
+    listen(scroller, "scroll", onScroll);
 
-    resizeObserver = new ResizeObserver(onResize);
+    const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(scroller);
 
-    mutationObserver = new MutationObserver(onMutation);
+    const mutationObserver = new MutationObserver(onResize);
     mutationObserver.observe(scroller, {
-      attributes: false,
       childList: true,
       subtree: true,
     });
 
-    // The MutationObserver does not see slides that come through a <slot>
-    scroller.addEventListener("slotchange", onMutation);
-    scroller.addEventListener("dragstart", onDragStart);
-
-    styleObserver = new StyleObserver(
-      (values) => {
-        hasOverflow.x =
-        !hasTouch &&
-        state.scrollerScrollWidth > state.scrollerWidth &&
-        ["auto", "scroll"].includes((typeof values["overflow-x"] === "string" ? values["overflow-x"] : values["overflow-x"].value));
-        hasOverflow.y =
-        !hasTouch &&
-        state.scrollerScrollHeight > state.scrollerHeight &&
-        ["auto", "scroll"].includes((typeof values["overflow-y"] === "string" ? values["overflow-y"] : values["overflow-y"].value));
-      },                                                 
-      {
-        properties: ['overflow-x', 'overflow-y'],
-        returnFormat: ReturnFormat.OBJECT,
-      }
+    cleanups.push(
+      () => resizeObserver.disconnect(),
+      () => mutationObserver.disconnect(),
     );
-    styleObserver.observe(scroller);
+
+    // The MutationObserver does not see slides that come through a <slot>
+    listen(scroller, "slotchange", onResize);
+    listen(scroller, "dragstart", onDragStart);
+
+    // Discrete transitions report overflow changes even without a resize.
+    // Save longhands individually so partial inline transitions survive destroy().
+    cleanups.push(overrideStyles(scroller, {
+      "transition-property": "overflow-x",
+      "transition-duration": "0.001ms",
+      "transition-timing-function": "step-start",
+      "transition-delay": "0s",
+      "transition-behavior": "allow-discrete",
+    }));
+    listen(scroller, "transitionrun", onTransition);
 
     const hasMouse = window.matchMedia(
       "(hover: hover) and (pointer: fine)",
     ).matches;
 
-    const { direction, scrollSnapType } = window.getComputedStyle(scroller);
-    state.dir = direction === "rtl" ? -1 : 1;
+    const { scrollSnapType } = window.getComputedStyle(scroller);
     state.hasSnap = scrollSnapType !== "none";
     state.snapMandatory = scrollSnapType.includes("mandatory");
     scroller.style.setProperty("--snap-type", scrollSnapType);
     if (hasMouse) {
-      inlineSnapType = scroller.style.getPropertyValue("scroll-snap-type");
+      const inlineSnapType = scroller.style.getPropertyValue("scroll-snap-type");
       scroller.style.setProperty("scroll-snap-type", "none");
+      cleanups.push(() =>
+        scroller.style.setProperty("scroll-snap-type", inlineSnapType),
+      );
 
-      if (state.hasSnap && supportsSnapProxy()) {
-        snapProxy = createSnapProxy();
+      if (
+        state.hasSnap &&
+        window.CSS?.supports?.("container-type", "scroll-state")
+      ) {
+        snapProxy = createSnapProxy(state);
         scroller.setAttribute("snap-proxy", "true");
-        window.addEventListener("scrollsnapchanging", onNativeSnapEvent, true);
-        window.addEventListener("scrollsnapchange", onNativeSnapEvent, true);
+        listen(scroller, "scrollsnapchanging", onNativeSnapEvent, true);
+        listen(scroller, "scrollsnapchange", onNativeSnapEvent, true);
       }
     }
 
-    scroller.setAttribute("has-snap", snap ? "true" : "false");
-    scroller.setAttribute("has-repeat", options?.repeat ? "true" : "false");
+    scroller.setAttribute("has-snap", ticking ? "false" : "true");
+    scroller.setAttribute("has-repeat", options.repeat ? "true" : "false");
 
-    restoreScrollMethods = registerScrollIntoViewIntercept(scroller, (target) => {
-      if (target === scroller || scroller.contains(target))
-        isTicking.value = false;
-    });
+    cleanups.push(
+      registerScrollIntoViewIntercept(scroller, (target) => {
+        if (scroller.contains(target)) setTicking(false);
+      }),
+    );
   }
 
   function destroy() {
     scroller.removeAttribute("blossom-carousel");
-    resizeObserver?.disconnect();
-    mutationObserver?.disconnect();
-    scroller.removeEventListener("slotchange", onMutation);
-    scroller.removeEventListener("dragstart", onDragStart);
-    styleObserver?.unobserve(scroller);
+    cleanups.forEach((cleanup) => cleanup());
+    cleanups.length = 0;
 
     // Stop dragging: this also removes the pointerdown and wheel listeners
     hasOverflow.x = false;
-    hasOverflow.y = false;
-    isTicking.value = false;
-    state.isDragging = false;
+    setTicking(false);
 
     // Hand scroll snapping back to the browser
-    snapProxy?.release();
     snapProxy = null;
     scroller.removeAttribute("snap-proxy");
-    window.removeEventListener("scrollsnapchanging", onNativeSnapEvent, true);
-    window.removeEventListener("scrollsnapchange", onNativeSnapEvent, true);
-    if (inlineSnapType !== null) {
-      scroller.style.setProperty("scroll-snap-type", inlineSnapType);
-      inlineSnapType = null;
-    }
 
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
-    window.removeEventListener("keydown", onKeydown);
-    scroller.removeEventListener("scroll", onScroll);
-
-    links?.forEach((el) => {
-      el.removeEventListener("click", onLinkClick);
-    });
-
-    restoreScrollMethods?.();
+    stopDragging();
     scroller.scrollTo = originalScrollTo;
     scroller.scrollBy = originalScrollBy;
   }
 
   function onLinkClick(e: MouseEvent): void {
-    if (distanceMovedSincePointerDown.x > 10) {
+    if (dragDistance > 10) {
       e.preventDefault();
     }
   }
 
-  function onResize(): void {
-    if (!scroller) return;
+  function onTransition(event: Event) {
+    if (event.target === scroller) {
+      updateOverflow();
+    }
+  }
 
-    hasTouch = "ontouchmove" in window;
-    state.scrollerScrollWidth = scroller.scrollWidth;
-    state.scrollerWidth = scroller.clientWidth;
-    state.scrollerScrollHeight = scroller.scrollHeight;
-    state.scrollerHeight = scroller.clientHeight;
-
-    const styles = window.getComputedStyle(scroller);
+  function updateOverflow(styles = window.getComputedStyle(scroller)) {
+    // Ignore transitions and resizes caused by our own overflow override.
+    if (dragLock) return;
     hasOverflow.x =
-      !hasTouch &&
+      !("ontouchmove" in window) &&
       state.scrollerScrollWidth > state.scrollerWidth &&
       ["auto", "scroll"].includes(styles.getPropertyValue("overflow-x"));
-    hasOverflow.y =
-      !hasTouch &&
-      state.scrollerScrollHeight > state.scrollerHeight &&
-      ["auto", "scroll"].includes(styles.getPropertyValue("overflow-y"));
-    state.padding.end = resolveCSSLength(scroller, styles.paddingInlineEnd);
-    state.padding.start = resolveCSSLength(scroller, styles.paddingInlineStart);
+  }
+
+  function onResize(): void {
+    state.scrollerScrollWidth = scroller.scrollWidth;
+    state.scrollerWidth = scroller.clientWidth;
+
+    const styles = window.getComputedStyle(scroller);
+    updateOverflow(styles);
+    paddingEnd = resolveCSSLength(scroller, styles.paddingInlineEnd);
+    paddingStart = resolveCSSLength(scroller, styles.paddingInlineStart);
     state.scrollPadding.start = resolveCSSLength(scroller, styles.scrollPaddingInlineStart);
     state.scrollPadding.end = resolveCSSLength(scroller, styles.scrollPaddingInlineEnd);
     state.dir = styles.direction === "rtl" ? -1 : 1;
@@ -253,10 +233,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
     if (state.hasSnap) {
       // Measure the author's snap styles, not the proxy's
-      const proxyWasEngaged = snapProxy?.engaged;
       snapProxy?.release();
       findSnapPositions(scroller, state);
-      if (proxyWasEngaged) engageSnapProxy(state.activeSnapPosition.target);
+      if (ticking) snapProxy?.hold();
     } else {
       state.slidePositions = Array.from(scroller.children).map((el) => {
         const rect = (el as HTMLElement).getBoundingClientRect();
@@ -265,13 +244,11 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
         return {
           target: el as HTMLElement,
           x: left - state.scrollPadding.start,
-          y: 0,
           width: rect.width,
-          height: rect.height,
         };
       });
     }
-    if (options?.repeat) onRepeat(null, null);
+    if (options.repeat) onRepeat();
   }
 
   // Native image and link dragging would end the drag. style.css turns it off
@@ -280,18 +257,14 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     e.preventDefault();
   }
 
-  function onMutation(): void {
-    onResize();
-  }
-
   function onScroll() {
-    if (options?.repeat) {
-      onRepeat(null, null);
+    if (dragLock) {
+      // A native snap frame may already be queued when the pointer goes down.
+      if (ticking && raf === undefined) scrollInstantly(virtualScroll);
       return;
     }
 
-    if (state.isDragging || !scroller) return;
-
+    if (options.repeat) return onRepeat();
     const scrollStart = scroller.scrollLeft;
 
     if (scrollStart < 0) {
@@ -308,105 +281,99 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
    **** Drag events ****
    *********************/
 
-  const virtualScroll: Point = {
-    x: 0,
-    y: 0,
-  };
+  let virtualScroll = 0;
 
   function onPointerDown(e: PointerEvent): void {
-    if (!scroller) return;
-
-    if (hasOverflow.x) {
-      virtualScroll.x = scroller.scrollLeft;
-      target.x = scroller.scrollLeft;
-      pointerStart.x = e.clientX;
-      velocity.x = 0;
-    }
-
-    if (hasOverflow.y) {
-      virtualScroll.y = scroller.scrollTop;
-      target.y = scroller.scrollTop;
-      pointerStart.y = e.clientY;
-      velocity.y = 0;
-    }
-
-    distanceMovedSincePointerDown.x = 0;
-    state.isDragging = true;
+    // A context menu (Ctrl+click on macOS) can swallow the pointerup event.
+    if (e.button || e.ctrlKey) return;
+    virtualScroll = target = scroller.scrollLeft;
+    pointerStart = e.clientX;
+    velocity = dragDistance = 0;
+    // Stop native momentum at the source. Hidden still permits scrollTo().
+    dragLock ??= overrideStyles(scroller, { "overflow-x": "hidden" });
     isGlidingToSnap = false;
 
+    // Freeze native momentum at the grabbed position before the first move.
+    setTicking(true);
+    scrollInstantly(target);
+
+    // Not passive, so only listen while the lock is held.
+    scroller.addEventListener("wheel", onLockedWheel);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
   }
 
   function onPointerMove(e: PointerEvent): void {
+    const delta = pointerStart - e.clientX;
+    if (!overflowX || !delta) return;
     e.preventDefault();
-
-    if (hasOverflow.x) {
-      const deltaX = pointerStart.x - e.clientX;
-      target.x += deltaX;
-      velocity.x += deltaX;
-      pointerStart.x = e.clientX;
-      distanceMovedSincePointerDown.x += Math.abs(deltaX);
-    }
-
-    if (hasOverflow.y) {
-      const deltaY = pointerStart.y - e.clientY;
-      target.y += deltaY;
-      velocity.y += deltaY;
-      pointerStart.y = e.clientY;
-      distanceMovedSincePointerDown.y += Math.abs(deltaY);
+    target += delta;
+    velocity += delta;
+    pointerStart = e.clientX;
+    dragDistance += Math.abs(delta);
+    if (dragDistance > 10 && raf === undefined) {
+      setTicking(true);
+      lastTick = performance.now();
+      raf = requestAnimationFrame(tick);
     }
   }
 
-  function onPointerUp(): void {
+  function stopDragging() {
+    scroller.removeEventListener("wheel", onLockedWheel);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+    dragLock?.();
+    dragLock = undefined;
+  }
 
-    state.isDragging = false;
-
-    if (distanceMovedSincePointerDown.x <= 10) return;
-    if (hasOverflow.x) velocity.x *= 2;
-    if (hasOverflow.y) velocity.y *= 2;
+  function onPointerUp(e: PointerEvent): void {
+    stopDragging();
+    updateOverflow();
+    const hasDragged = e.type === "pointerup" && dragDistance > 10;
+    if (hasDragged) preventGlobalClick();
+    // A press that never moved the carousel has nothing to settle.
+    if (raf === undefined) return setTicking(false);
+    // A click or cancel during a glide still settles, so that the rubber band
+    // springs back and the scroll end events fire.
+    velocity = hasDragged ? velocity * 2 : 0;
 
     const isPastEdge =
-      target.x * state.dir < 0 || target.x * state.dir > state.end * state.dir;
-    if (shouldSnap(target.x, velocity.x, FRICTION, state) || isPastEdge) {
-      velocity.x = dragSnap(target.x, velocity.x, FRICTION, state);
+      target * state.dir < 0 || target * state.dir > state.end * state.dir;
+    if (shouldSnap(target, velocity, FRICTION, state) || isPastEdge) {
+      velocity = dragSnap(target, velocity, FRICTION, state);
       isGlidingToSnap = true;
     }
-    preventGlobalClick();
   }
 
   function onWheel(e: WheelEvent): void {
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      isTicking.value = false;
-      if (state.isDragging || !scroller) return;
-      if (hasOverflow.x) virtualScroll.x = scroller.scrollLeft;
-      if (hasOverflow.y) virtualScroll.y = scroller.scrollTop;
-    }
+    if (!dragLock && isHorizontal(e)) setTicking(false);
+  }
+
+  // Ignore residual horizontal input until release. Leave vertical scrolling native.
+  function onLockedWheel(e: WheelEvent): void {
+    if (isHorizontal(e)) e.preventDefault();
+  }
+
+  function isHorizontal(e: WheelEvent): boolean {
+    return Math.abs(e.deltaX) > Math.abs(e.deltaY);
   }
 
   function onKeydown(e: KeyboardEvent): void {
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key))
-      isTicking.value = false;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight")
+      setTicking(false);
   }
 
   /*********************
    ***** SNAP PROXY ****
    *********************/
 
-  function engageSnapProxy(active: HTMLElement | null): void {
-    if (!snapProxy || !state.snapTargets.length) return;
-    // The snap area has to cover the snapport at every scroll position
-    const margin =
-      2 * Math.max(state.scrollerScrollWidth, state.scrollerScrollHeight);
-    snapProxy.engage(state.snapTargets, active, margin);
-  }
-
-  // While the proxy is engaged the browser fires its own snap events whenever
-  // the active target moves. Blossom dispatches its own, at the right moments.
+  // While the proxy holds a target the browser fires its own snap events when
+  // that target changes. Blossom dispatches its own, at the right moments.
+  // Listens on the scroller: from a shadow root these never reach the window.
   function onNativeSnapEvent(e: Event): void {
-    if (e.isTrusted && e.target === scroller && snapProxy?.engaged) {
+    if (e.isTrusted && e.target === scroller && ticking) {
       e.stopImmediatePropagation();
     }
   }
@@ -415,53 +382,29 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
    ******* REPEAT ******
    *********************/
 
-  function onRepeat(_: null | undefined, x: number | null): void {
-    if (!scroller) return;
-
-    const scrollStart = x ?? scroller.scrollLeft;
-    const distanceToStartEdge = state.padding.start - scrollStart;
-    const distanceToEndEdge =
-      scrollStart -
-      (state.scrollerScrollWidth - state.scrollerWidth - state.padding.end);
+  function onRepeat(scrollStart = scroller.scrollLeft): void {
+    const range = state.scrollerScrollWidth - state.scrollerWidth;
     const slides = getSlides(scroller);
+    const middle = slides.length / 2;
 
-    const offsetSlides = (
-      startIdx: number,
-      endIdx: number,
-      threshold: number,
-      isEnd: boolean,
-    ) => {
+    function offsetSlides(start: number, step: 1 | -1, threshold: number) {
       let offset = 0;
-      const step = isEnd ? -1 : 1;
-      const baseOffset = isEnd
-        ? -(state.scrollerScrollWidth - state.scrollerWidth)
-        : state.scrollerScrollWidth - state.scrollerWidth;
-
-      for (let i = startIdx; isEnd ? i >= endIdx : i < endIdx; i += step) {
-        const thresholdCheck = isEnd ? offset > threshold : offset > threshold;
-        slides[i].style.translate = `${thresholdCheck ? 0 : baseOffset}px 0`;
-        offset += slides[i].clientWidth;
+      for (let i = start; step > 0 ? i < middle : i >= middle; i += step) {
+        const slide = slides[i];
+        slide.style.translate = `${offset > threshold ? 0 : step * range}px 0`;
+        offset += slide.clientWidth;
       }
-    };
+    }
 
-    offsetSlides(
-      slides.length - 1,
-      slides.length / 2,
-      distanceToStartEdge,
-      true,
-    );
-    offsetSlides(0, slides.length / 2, distanceToEndEdge, false);
+    offsetSlides(slides.length - 1, -1, paddingStart - scrollStart);
+    offsetSlides(0, 1, scrollStart - (range - paddingEnd));
 
-    if (state.isDragging) return;
+    if (dragLock) return;
 
     const left =
       scrollStart > state.end ? 4 : scrollStart < 4 ? state.end : null;
     if (!left) return;
-    __scrollingInternally = true;
-    scroller.scrollTo({
-      left,
-      behavior: "instant" as ScrollBehavior,
-    });
+    scrollInstantly(left);
   }
 
   /******************
@@ -469,60 +412,40 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
    ******************/
 
   function onScrollEnd(e: Event) {
-    if (isTicking.value) {
+    if (ticking) {
       e.stopPropagation();
     }
   }
 
-  type TickingState = { value: boolean };
-  const isTicking: TickingState = new Proxy(
-    { value: false },
-    {
-      set(ticking: TickingState, prop: keyof TickingState, value: boolean) {
-        snap = !value;
-        const old = ticking[prop];
-        if (old === value) return true;
+  // The snap hold starts on press. Only schedule frames after crossing the
+  // drag threshold, so a plain click never synthesizes scrollend.
+  let ticking = false;
+  function setTicking(value: boolean) {
+    if (ticking === value) return;
+    // Keep native snapping enabled while the proxy holds the active target.
+    scroller.setAttribute("has-snap", !value || snapProxy ? "true" : "false");
 
-        if (!scroller) return false;
+    if (value) {
+      if (snapProxy) {
+        // Start from the target the scroller rests on
+        state.activeSnapPosition = snapSelect(
+          scroller.scrollLeft,
+          0,
+          FRICTION,
+          state,
+        );
+        snapProxy.hold();
+      }
+      scroller.addEventListener("scrollend", onScrollEnd, true);
+    } else {
+      snapProxy?.release();
+      if (raf !== undefined) cancelAnimationFrame(raf);
+      raf = undefined;
+      scroller.removeEventListener("scrollend", onScrollEnd, true);
+    }
 
-        // With the proxy, native snapping stays on while Blossom scrolls
-        scroller.setAttribute("has-snap", snap || snapProxy ? "true" : "false");
-
-        // start ticker
-        if (value && !isTicking.value) {
-          if (snapProxy && state.hasSnap) {
-            // Start from the target the scroller rests on
-            const resting = snapSelect(scroller.scrollLeft, 0, FRICTION, state);
-            state.activeSnapPosition = resting;
-            engageSnapProxy(resting.target);
-          }
-          lastTick = performance.now();
-          if (hasOverflow.x) target.x = scroller.scrollLeft;
-          if (hasOverflow.y) target.y = scroller.scrollTop;
-
-          scroller.addEventListener("scrollend", onScrollEnd, {
-            capture: true,
-            passive: false,
-          });
-
-          if (!raf) {
-            raf = requestAnimationFrame(tick);
-          }
-        }
-        // stop ticker
-        else if (!value) {
-          snapProxy?.release();
-          if (raf) cancelAnimationFrame(raf);
-          raf = null;
-          scroller.removeEventListener("scrollend", onScrollEnd);
-        }
-
-        ticking[prop] = value;
-
-        return true;
-      },
-    },
-  );
+    ticking = value;
+  }
 
   let frameDelta = 0;
   let lastTick = 0;
@@ -530,73 +453,56 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     raf = requestAnimationFrame(tick);
     frameDelta = t - lastTick;
 
-    if (!scroller) return;
+    velocity *= FRICTION;
+    if (!dragLock) target += velocity;
+    virtualScroll = damp(
+      virtualScroll,
+      target,
+      dragLock ? FRICTION : DAMPING,
+      frameDelta,
+    );
 
-    if (hasOverflow.x) {
-      velocity.x *= FRICTION;
-      if (!state.isDragging) {
-        target.x += velocity.x;
-        virtualScroll.x = damp(virtualScroll.x, target.x, DAMPING, frameDelta);
-      } else {
-        virtualScroll.x = damp(virtualScroll.x, target.x, FRICTION, frameDelta);
+    if (options.repeat) {
+      if (virtualScroll > state.end) {
+        virtualScroll = target = 4;
       }
-    }
-
-    if (hasOverflow.y) {
-      velocity.y *= FRICTION;
-      if (!state.isDragging) {
-        target.y += velocity.y;
-        virtualScroll.y = damp(virtualScroll.y, target.y, DAMPING, frameDelta);
-      } else {
-        virtualScroll.y = damp(virtualScroll.y, target.y, FRICTION, frameDelta);
-      }
-    }
-
-    if (options?.repeat) {
-      if (virtualScroll.x > state.end) {
-        virtualScroll.x = target.x = 4;
-      }
-      if (virtualScroll.x < 4) {
-        virtualScroll.x = target.x = state.end;
+      if (virtualScroll < 4) {
+        virtualScroll = target = state.end;
       }
     }
 
     // Stop once what is left of the glide is too small to see. Waiting for the
     // velocity to reach zero would delay scrollend and scrollsnapchange.
     const hasSettled =
-      !state.isDragging &&
-      Math.abs(velocity.x) < 0.05 &&
-      Math.abs(target.x - virtualScroll.x) < 0.25 &&
+      !dragLock &&
+      Math.abs(velocity) < 0.05 &&
+      Math.abs(target - virtualScroll) < 0.25 &&
       rubberBandOffset === 0;
-    if (hasSettled) virtualScroll.x = target.x;
+    if (hasSettled) virtualScroll = target;
 
-    __scrollingInternally = true;
-    scroller.scrollTo({
-      left: virtualScroll.x,
-      top: virtualScroll.y,
-      behavior: "instant" as ScrollBehavior,
-    });
+    scrollInstantly(virtualScroll);
 
     // Like native scrolling, go by position alone until a snap position is
     // chosen on release. Velocity is uneven while dragging, so a projected
     // position would swing back and forth between two neighbouring slides.
     if (state.hasSnap && !isGlidingToSnap) {
-      onSnapChanging(target.x, 0, FRICTION, state);
+      onSnapChanging(target, 0, FRICTION, state);
     }
-    snapProxy?.setActive(state.activeSnapPosition.target);
+    // An event listener may have stopped the ticker just now
+    if (ticking) snapProxy?.hold();
 
     if (hasSettled) {
-      isTicking.value = false;
+      setTicking(false);
       dispatchScrollEndEvent(scroller);
       if (state.hasSnap) {
         onScrollSnapChange(state);
       }
     }
 
-    if (!options?.repeat) {
-      applyRubberBanding(round(virtualScroll.x, 2));
+    if (!options.repeat) {
+      applyRubberBanding(round(virtualScroll, 2));
     } else {
-      onRepeat(null, virtualScroll.x);
+      onRepeat(virtualScroll);
     }
 
     lastTick = t;
@@ -604,21 +510,18 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
   let rubberBandOffset = 0;
   function applyRubberBanding(left: number): void {
-    if (!scroller) return;
-
-    //TODO: add support for vertical rubber banding
     const edge = state.end;
 
     let targetOffset = 0;
     if (left * state.dir <= 0) {
-      targetOffset = state.isDragging ? left * -0.2 : 0;
+      targetOffset = dragLock ? left * -0.2 : 0;
     } else if (left * state.dir > edge * state.dir) {
-      targetOffset = state.isDragging ? (left - edge) * -0.2 : 0;
+      targetOffset = dragLock ? (left - edge) * -0.2 : 0;
     }
     rubberBandOffset = damp(
       rubberBandOffset,
       targetOffset,
-      state.isDragging ? 0.8 : DAMPING,
+      dragLock ? 0.8 : DAMPING,
       frameDelta,
     );
 
@@ -637,43 +540,36 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
    ********* METHODS **************
    ******************************/
 
-  let __scrollingInternally = false;
-
   const originalScrollTo = scroller.scrollTo;
+  const internalScrollTo = originalScrollTo.bind(scroller);
   const originalScrollBy = scroller.scrollBy;
 
-  const scrollTo = scroller.scrollTo.bind(scroller);
-  scroller.scrollTo = function (...args: any[]) {
-    const internal = __scrollingInternally === true;
-    if (!internal) isTicking.value = false;
-    __scrollingInternally = false;
-    scrollTo(...args);
-  };
+  function scrollInstantly(left: number) {
+    internalScrollTo({ left, behavior: "instant" });
+  }
 
-  const scrollBy = scroller.scrollBy.bind(scroller);
-  scroller.scrollBy = function (...args: any[]) {
-    const internal = __scrollingInternally === true;
-    if (!internal) isTicking.value = false;
-    __scrollingInternally = false;
-    scrollBy(...args);
-  };
+  function externalScroll(method: typeof scroller.scrollTo) {
+    return function (...args: unknown[]) {
+      setTicking(false);
+      Reflect.apply(method, scroller, args);
+    };
+  }
+  scroller.scrollTo = externalScroll(originalScrollTo);
+  scroller.scrollBy = externalScroll(originalScrollBy);
 
   /******************************
    ********* UTILS **************
    ******************************/
 
   function preventGlobalClick(): void {
-    const clickPreventHandler = (e: MouseEvent) => {
+    window.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      window.removeEventListener("click", clickPreventHandler, true);
-    };
-    // Use capture phase to catch the event before it reaches the element
-    window.addEventListener("click", clickPreventHandler, true);
+    }, { capture: true, once: true });
   }
 
   return {
-    snap,
+    snap: true,
     hasOverflow,
     init,
     destroy,

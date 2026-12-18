@@ -5,7 +5,7 @@ import { createState } from "../src/state";
 describe("shouldSnap", () => {
   it("returns false when snapping is disabled", () => {
     const state = createState();
-    state.snapPositions = [{ target: null, x: 100, y: 0 }];
+    state.snapPositions = [{ target: null, x: 100 }];
 
     expect(shouldSnap(90, 0, 0.5, state)).toBe(false);
   });
@@ -22,7 +22,7 @@ describe("shouldSnap", () => {
     state.hasSnap = true;
     state.snapMandatory = true;
 
-    state.snapPositions = [{ target: null, x: 250, y: 0 }];
+    state.snapPositions = [{ target: null, x: 250 }];
 
     expect(shouldSnap(0, 0, 0.5, state)).toBe(true);
   });
@@ -33,7 +33,7 @@ describe("shouldSnap", () => {
     state.scrollerWidth = 300;
     state.scrollPadding = { start: 0, end: 0 };
 
-    state.snapPositions = [{ target: null, x: 150, y: 0 }];
+    state.snapPositions = [{ target: null, x: 150 }];
 
     expect(shouldSnap(140, 0, 0.5, state)).toBe(true);
   });
@@ -44,7 +44,7 @@ describe("shouldSnap", () => {
     state.scrollerWidth = 300;
     state.scrollPadding = { start: 0, end: 0 };
 
-    state.snapPositions = [{ target: null, x: 250, y: 0 }];
+    state.snapPositions = [{ target: null, x: 250 }];
 
     expect(shouldSnap(0, 0, 0.5, state)).toBe(false);
   });
@@ -54,9 +54,9 @@ describe("snapSelect", () => {
   it("selects the nearest snap position", () => {
     const state = createState();
     state.snapPositions = [
-      { target: null, x: 0, y: 0 },
-      { target: null, x: 100, y: 0 },
-      { target: null, x: 240, y: 0 },
+      { target: null, x: 0 },
+      { target: null, x: 100 },
+      { target: null, x: 240 },
     ];
 
     const selected = snapSelect(180, 0, 0.5, state);
@@ -67,8 +67,8 @@ describe("snapSelect", () => {
   it("uses the projected resting position when choosing a snap", () => {
     const state = createState();
     state.snapPositions = [
-      { target: null, x: 100, y: 0 },
-      { target: null, x: 220, y: 0 },
+      { target: null, x: 100 },
+      { target: null, x: 220 },
     ];
 
     const selected = snapSelect(100, 60, 0.5, state);
@@ -83,7 +83,6 @@ describe("snapSelect", () => {
     expect(snapSelect(500, 0, 0.5, state)).toEqual({
       target: null,
       x: 0,
-      y: 0,
     });
   });
 
@@ -94,7 +93,6 @@ describe("snapSelect", () => {
     expect(snapSelect(-500, 0, 0.5, state)).toEqual({
       target: null,
       x: -200,
-      y: 0,
     });
   });
 });
