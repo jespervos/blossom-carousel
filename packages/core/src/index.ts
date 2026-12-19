@@ -3,7 +3,7 @@ import type { HasOverflow, CarouselOptions, AlignOption } from "./types";
 
 export type { AlignOption, CarouselOptions, HasOverflow } from "./types";
 import { createState } from "./state";
-import { damp, getSlides, overrideStyles, round, resolveCSSLength } from "./utils";
+import { clamp, damp, getSlides, overrideStyles, round, resolveCSSLength } from "./utils";
 import { FRICTION, DAMPING } from "./constants";
 import { dispatchOverscrollEvent, dispatchScrollEndEvent } from "./events";
 import {
@@ -266,15 +266,12 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
     if (options.repeat) return onRepeat();
     const scrollStart = scroller.scrollLeft;
-
-    if (scrollStart < 0) {
-      dispatchOverscrollEvent(scroller, { left: scrollStart * -1 });
-    } else if (scrollStart > state.scrollerScrollWidth - state.scrollerWidth) {
-      dispatchOverscrollEvent(scroller, {
-        left:
-          scrollStart * -1 + state.scrollerScrollWidth - state.scrollerWidth,
-      });
-    }
+    // Negative in RTL, where scrollLeft runs from 0 down to -range.
+    const range =
+      (state.scrollerScrollWidth - state.scrollerWidth) * state.dir;
+    const left =
+      clamp(scrollStart, Math.min(range, 0), Math.max(range, 0)) - scrollStart;
+    if (left) dispatchOverscrollEvent(scroller, { left });
   }
 
   /*********************
