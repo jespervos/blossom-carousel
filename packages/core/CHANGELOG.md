@@ -2,6 +2,13 @@
 
 All notable changes to `@blossom-carousel/core` are documented in this file.
 
+## 1.4.1 (2026-12-19)
+
+### Fixed
+
+- `overscroll` no longer fires during normal scrolling in right-to-left carousels ([#55](https://github.com/jespervos/blossom-carousel/pull/55)).
+- The first click after releasing a drag outside the window is no longer ignored in Firefox ([#56](https://github.com/jespervos/blossom-carousel/pull/56)).
+
 ## 1.4.0 (2026-12-18)
 
 ### Changed
