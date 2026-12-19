@@ -141,8 +141,8 @@ importers:
   packages/web:
     devDependencies:
       '@blossom-carousel/core':
-        specifier: ^1.4.0
-        version: 1.4.0
+        specifier: ^1.4.1
+        version: 1.4.1
       '@blossom-carousel/navigation':
         specifier: workspace:*
         version: link:../navigation
@@ -215,6 +215,9 @@ packages:
 
   '@blossom-carousel/core@1.4.0':
     resolution: {integrity: sha512-Bl2d6ij+ShmUbfMjJuzkvEK3H8N6GXDw/+mxBqf/OwBw6rCBX8GbYCDpym0FEzthwdLHkvH365UKuAxRwDOmaQ==}
+
+  '@blossom-carousel/core@1.4.1':
+    resolution: {integrity: sha512-krW1nGslsppVJxHQi95VPHSjBx0MzrRlQ/Nnp+NO2VKsYp9/vf8cn0T6nDzCceRHujIGAi0DHTljkQehcIjRFA==}
 
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
@@ -1832,6 +1835,8 @@ snapshots:
       '@babel/helper-validator-identifier': 7.29.7
 
   '@blossom-carousel/core@1.4.0': {}
+
+  '@blossom-carousel/core@1.4.1': {}
 
   '@bramus/specificity@2.4.2':
     dependencies:
