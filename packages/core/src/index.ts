@@ -111,6 +111,7 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
       listen(el, "click", onLinkClick);
     });
     listen(window, "keydown", onKeydown);
+    listen(window, "pointerdown", onPress, true);
     listen(scroller, "scroll", onScroll);
 
     const resizeObserver = new ResizeObserver(onResize);
@@ -280,6 +281,13 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
 
   let virtualScroll = 0;
 
+  // Firefox may not finish a drag released outside the window with a click.
+  // A new press means that click is not coming, so do not block the next one.
+  function onPress(): void {
+    dragDistance = 0;
+    window.removeEventListener("click", preventClick, true);
+  }
+
   function onPointerDown(e: PointerEvent): void {
     // A context menu (Ctrl+click on macOS) can swallow the pointerup event.
     if (e.button || e.ctrlKey) return;
@@ -329,7 +337,12 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
     stopDragging();
     updateOverflow();
     const hasDragged = e.type === "pointerup" && dragDistance > 10;
-    if (hasDragged) preventGlobalClick();
+    if (hasDragged) {
+      window.addEventListener("click", preventClick, {
+        capture: true,
+        once: true,
+      });
+    }
     // A press that never moved the carousel has nothing to settle.
     if (raf === undefined) return setTicking(false);
     // A click or cancel during a glide still settles, so that the rubber band
@@ -558,11 +571,9 @@ export const Blossom = (scroller: HTMLElement, options: CarouselOptions = {}) =>
    ********* UTILS **************
    ******************************/
 
-  function preventGlobalClick(): void {
-    window.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    }, { capture: true, once: true });
+  function preventClick(e: MouseEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   return {
