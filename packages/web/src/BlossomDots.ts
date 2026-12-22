@@ -52,6 +52,7 @@ export class BlossomDots extends HTMLElementBase {
     this.setAttribute("aria-label", "Choose slide to display");
 
     this.clearDots();
+    this.lastState = undefined;
 
     this.cleanup = connectNavigation(this.forId, (state) => {
       this.render(state, this.forId);

@@ -105,6 +105,55 @@ describe("BlossomDots renderDot", () => {
   });
 });
 
+describe("BlossomDots moved in the page", () => {
+  let scroller: HTMLElement;
+  let wrapper: HTMLElement;
+  let dots: HTMLElement & { renderDot?: unknown };
+
+  beforeEach(() => {
+    scroller = setUpCarousel(3);
+    wrapper = document.createElement("div");
+    document.body.appendChild(wrapper);
+    dots = document.createElement("blossom-dots");
+    dots.setAttribute("for", "my-carousel");
+  });
+
+  afterEach(() => {
+    dots.remove();
+    wrapper.remove();
+    scroller.remove();
+  });
+
+  it.each([
+    ["default dots", () => {}],
+    [
+      "a <blossom-dot> prototype",
+      () => {
+        dots.innerHTML = `<blossom-dot><button></button></blossom-dot>`;
+      },
+    ],
+    [
+      "renderDot",
+      () => {
+        dots.renderDot = () => document.createElement("button");
+      },
+    ],
+  ])("keeps %s", async (_, setUp) => {
+    setUp();
+    document.body.appendChild(dots);
+    await nextFrame();
+    await nextFrame();
+    const count = dots.children.length;
+
+    wrapper.appendChild(dots);
+    await nextFrame();
+    await nextFrame();
+
+    expect(dots.children).toHaveLength(count);
+    expect(dots.querySelectorAll("[aria-current]")).toHaveLength(1);
+  });
+});
+
 type BlossomDotsInternals = HTMLElement & {
   render: (
     state: { count: number; activeIndex: number },
