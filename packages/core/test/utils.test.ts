@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { clamp, lerp, project, round } from "../src/utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clamp, lerp, project, resolveCSSLength, round } from "../src/utils";
 
 describe("clamp", () => {
   it("returns the value when it is already in range", () => {
@@ -33,5 +33,34 @@ describe("round", () => {
 describe("project", () => {
   it("projects the resting position from target, velocity, and friction", () => {
     expect(project(100, 50, 0.5)).toBe(200);
+  });
+});
+
+describe("resolveCSSLength", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["24px", 24],
+    ["0", 0],
+    ["auto", 0],
+    ["normal", 0],
+    ["10%", 60],
+    ["calc(10% + 5px)", 65],
+  ])("resolves %s", (value, expected) => {
+    const parent = document.createElement("div");
+    vi.spyOn(parent, "clientWidth", "get").mockReturnValue(600);
+    // jsdom has no layout, so size the measured element from its styles
+    vi.spyOn(
+      HTMLElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(function (this: HTMLElement) {
+      const [, percent, px = 0] = this.style.width.match(/([\d.]+)%(?: \+ (\d+)px)?/)!;
+      const width = parseFloat(this.parentElement!.style.width);
+      return { width: (width * +percent) / 100 + +px } as DOMRect;
+    });
+
+    expect(resolveCSSLength(parent, value)).toBe(expected);
   });
 });

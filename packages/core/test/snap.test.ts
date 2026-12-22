@@ -105,6 +105,7 @@ describe("findSnapPositions", () => {
   /**
    * Four 320px slides with a 16px gap in a 500px scroller, so the scroll range
    * is 828px. In RTL the slides run leftwards from the scroller's right edge.
+   * The slides have a 20px border on each side.
    */
   function findPositions(
     dir: 1 | -1,
@@ -113,6 +114,7 @@ describe("findSnapPositions", () => {
       scrolled = 0,
       padding = { start: 0, end: 0 },
       margin = { start: 0, end: 0 },
+      border = { start: 0, end: 0 },
     } = {},
   ): number[] {
     const rect = (start: number, width: number) => {
@@ -122,14 +124,22 @@ describe("findSnapPositions", () => {
     const scroller = document.createElement("div");
     scroller.innerHTML = "<div></div>".repeat(4);
     scroller.scrollLeft = scrolled * dir;
-    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(rect(0, 500));
+    const outerWidth = border.start + 500 + border.end;
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+      rect(-border.start, outerWidth),
+    );
+    vi.spyOn(scroller, "offsetWidth", "get").mockReturnValue(outerWidth);
+    vi.spyOn(scroller, "clientWidth", "get").mockReturnValue(500);
+    vi.spyOn(scroller, "clientLeft", "get").mockReturnValue(
+      dir === 1 ? border.start : border.end,
+    );
     vi.spyOn(window, "getComputedStyle").mockReturnValue({
       scrollSnapAlign: align,
       scrollMarginInlineStart: `${margin.start}px`,
       scrollMarginInlineEnd: `${margin.end}px`,
     } as CSSStyleDeclaration);
     Array.from(scroller.children).forEach((slide, index) => {
-      vi.spyOn(slide, "clientWidth", "get").mockReturnValue(320);
+      vi.spyOn(slide, "clientWidth", "get").mockReturnValue(280);
       vi.spyOn(slide, "getBoundingClientRect").mockReturnValue(
         rect(index * 336 - scrolled, 320),
       );
@@ -160,6 +170,11 @@ describe("findSnapPositions", () => {
 
     it("finds the same positions when already scrolled", () => {
       expect(findPositions(dir, { scrolled: 400 })).toEqual([0, 336, 672, 828]);
+    });
+
+    it("ignores the scroller's own border", () => {
+      const border = { start: 20, end: 10 };
+      expect(findPositions(dir, { border })).toEqual([0, 336, 672, 828]);
     });
 
     it.each([

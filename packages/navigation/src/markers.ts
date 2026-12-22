@@ -2,6 +2,7 @@ import {
   inlineSnapAlign,
   isRtl,
   logicalScrollLeft,
+  resolveScrollPadding,
   snapPositionFor,
 } from "./snap";
 
@@ -51,9 +52,9 @@ export function getMarkerPositions(
   const scrollerStyles = getComputedStyle(scroller);
   const rtl = scrollerStyles.direction === "rtl";
   const scrollPaddingStart =
-    parseFloat(scrollerStyles.scrollPaddingInlineStart) || 0;
+    resolveScrollPadding(scroller, scrollerStyles.scrollPaddingInlineStart);
   const scrollPaddingEnd =
-    parseFloat(scrollerStyles.scrollPaddingInlineEnd) || 0;
+    resolveScrollPadding(scroller, scrollerStyles.scrollPaddingInlineEnd);
 
   // The associated target position of each target — its scroll-into-view
   // position, respecting its own `scroll-snap-align`.

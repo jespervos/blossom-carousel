@@ -48,13 +48,13 @@ export function findSnapPositions(
   const maxScroll = Math.max(state.scrollerScrollWidth - state.scrollerWidth, 0);
   try {
     for (const target of targets) {
-      const clientWidth = target.clientWidth;
+      const { width } = target.getBoundingClientRect();
       const left = inlineOffset(scroller, target, state.dir);
       const styles = window.getComputedStyle(target);
       const marginStart = parseFloat(styles.scrollMarginInlineStart) || 0;
       const marginEnd = parseFloat(styles.scrollMarginInlineEnd) || 0;
       const snapAreaStart = left - marginStart;
-      const snapAreaEnd = left + clientWidth + marginEnd;
+      const snapAreaEnd = left + width + marginEnd;
 
       let x = alignedPosition(
         snapAreaStart,
