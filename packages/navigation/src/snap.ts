@@ -75,6 +75,20 @@ export function resolveInlineAlign(value: string): InlineAlign {
 }
 
 /**
+ * Resolves a computed `scroll-padding` value to pixels. Percentages stay
+ * percentages in the computed value and are relative to the scrollport.
+ */
+export function resolveScrollPadding(
+  scroller: HTMLElement,
+  value: string,
+): number {
+  const padding = parseFloat(value) || 0;
+  return padding && value.endsWith("%")
+    ? (padding / 100) * scroller.clientWidth
+    : padding;
+}
+
+/**
  * The (unclamped) logical scroll offset at which `target` would rest when
  * snapped to the given inline alignment. Unclamped on purpose: callers use the
  * raw value to tell whether a target can physically reach its snap position.
@@ -97,14 +111,16 @@ export function snapPositionFor(
   const rect = target.getBoundingClientRect();
   // Offset of the target's inline-start edge from the scrollport's
   // inline-start edge, measured along the logical scroll direction.
+  const borderLeft = scroller.clientLeft;
+  const borderRight = scroller.offsetWidth - scroller.clientWidth - borderLeft;
   const startEdge = rtl
-    ? scrollerRect.right - rect.right
-    : rect.left - scrollerRect.left;
+    ? scrollerRect.right - borderRight - rect.right
+    : rect.left - scrollerRect.left - borderLeft;
   const left = startEdge + logicalScrollLeft(scroller, rtl);
   const marginStart = parseFloat(styles.scrollMarginInlineStart) || 0;
   const marginEnd = parseFloat(styles.scrollMarginInlineEnd) || 0;
   const snapAreaStart = left - marginStart;
-  const snapAreaEnd = left + target.clientWidth + marginEnd;
+  const snapAreaEnd = left + rect.width + marginEnd;
   const scrollport = scroller.clientWidth;
 
   switch (align) {
@@ -143,9 +159,9 @@ export function getSnapPositions(scroller: HTMLElement): SnapPoint[] {
   const scrollerStyles = getComputedStyle(scroller);
   const rtl = scrollerStyles.direction === "rtl";
   const scrollPaddingStart =
-    parseFloat(scrollerStyles.scrollPaddingInlineStart) || 0;
+    resolveScrollPadding(scroller, scrollerStyles.scrollPaddingInlineStart);
   const scrollPaddingEnd =
-    parseFloat(scrollerStyles.scrollPaddingInlineEnd) || 0;
+    resolveScrollPadding(scroller, scrollerStyles.scrollPaddingInlineEnd);
   const maxScroll = Math.max(scroller.scrollWidth - scroller.clientWidth, 0);
 
   const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_ELEMENT);

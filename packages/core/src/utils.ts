@@ -25,7 +25,7 @@ export function project(
 
 export function resolveCSSLength(parent: Element, value: string): number {
   const num = parseFloat(value);
-  if (!isNaN(num) && !value.includes("calc")) return num;
+  if (!isNaN(num) && !value.includes("%")) return num;
   if (value === "auto" || value === "normal" || !value) return 0;
   const container = document.createElement("div");
   container.style.position = "absolute";
@@ -40,15 +40,18 @@ export function resolveCSSLength(parent: Element, value: string): number {
   return resolved;
 }
 
-/** How far `el` sits from the scroller's inline-start edge when unscrolled. */
+/** How far `el` sits from the scrollport's inline-start edge when unscrolled. */
 export function inlineOffset(
-  scroller: Element,
+  scroller: HTMLElement,
   el: Element,
   dir: number,
 ): number {
   const a = scroller.getBoundingClientRect();
   const b = el.getBoundingClientRect();
-  const offset = dir < 0 ? a.right - b.right : b.left - a.left;
+  const borderLeft = scroller.clientLeft;
+  const borderRight = scroller.offsetWidth - scroller.clientWidth - borderLeft;
+  const offset =
+    dir < 0 ? a.right - borderRight - b.right : b.left - a.left - borderLeft;
   return offset + scroller.scrollLeft * dir;
 }
 
